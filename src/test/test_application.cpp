@@ -147,7 +147,11 @@ TestApplication::TestApplication(const int argc, char** argv)
 {
 }
 
-TestApplication::~TestApplication() = default;
+TestApplication::~TestApplication()
+{
+    // Characters still online are cleared out here, which logs, and ~Application stops the logging
+    engine_.reset();
+}
 
 auto TestApplication::createEngine() -> std::unique_ptr<Engine>
 {

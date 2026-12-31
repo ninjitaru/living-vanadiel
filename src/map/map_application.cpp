@@ -88,7 +88,11 @@ MapApplication::MapApplication(const int argc, char** argv)
     engineConfig_.rebuildNavmeshes = args().get<bool>("--rebuild-navmeshes");
 }
 
-MapApplication::~MapApplication() = default;
+MapApplication::~MapApplication()
+{
+    // Characters still online are cleared out here, which logs, and ~Application stops the logging
+    engine_.reset();
+}
 
 auto MapApplication::createEngine() -> std::unique_ptr<Engine>
 {
