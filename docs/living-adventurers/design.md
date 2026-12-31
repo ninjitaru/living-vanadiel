@@ -60,8 +60,9 @@ The live server adds problems the tests do not have:
   treats such IDs as NPCs and will not invite them. Keep adventurer IDs below `0x01000000`.
 - **Account safety.** Nobody should be able to log in as an adventurer. Give each account a random
   password and a status that is not `NORMAL`, which `auth_session.cpp` rejects.
-- **Access from a module.** C++ modules have no direct route to the session container. We either
-  add one small hook to the core or keep our own sessions in the module. To decide in milestone 1.
+- **Core code, not a module.** C++ modules are only built into `xi_map`, not `xi_test`, so they
+  cannot be tested without the game. They also have no route to the sessions. The C++ code is in
+  `src/map/adventurers/`, with three small calls from the core: start, stop and zone tick.
 
 ## Main parts
 
@@ -74,7 +75,8 @@ The live server adds problems the tests do not have:
 | Catch-up | Turn time away into progress and memories | Lua |
 | Chat | Keywords first, an AI model later | Lua, plus a separate program |
 
-Our code should live in `modules/` where possible. That keeps updates from LandSandBoat easy.
+C++ lives in `src/map/adventurers/`. Keep changes to other core files small, so that updates from
+LandSandBoat stay easy. Lua can live in `modules/` where that works.
 
 ## Party
 
@@ -184,7 +186,6 @@ Each milestone is playable by itself. The first four do not need an AI model.
 
 ## Open questions
 
-- Is a small core change needed for session access, or can a module do it all?
 - Which movement method looks smooth in the client: position packets or the server's own
   pathfinding?
 - Which quests should be supported first?

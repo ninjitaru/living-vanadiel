@@ -7,12 +7,12 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Study LandSandBoat and similar projects
 - [x] Choose the approach: real characters with a pretend connection
 - [x] Create this fork and the `living-adventurers` branch
-- [ ] Build and test milestone 1 on the Mac, without the game (part 2)
+- [x] Build and test milestone 1 on the Mac, without the game (part 2)
 - [ ] Set up the gaming PC (part 1)
 - [ ] Check milestone 1 in the real game on the PC
 
-No game code has been written, and nothing has been built or run yet. The setup steps come from the
-LandSandBoat guides and have not been tried on the PC.
+Milestone 1 is written and works without the game. Nobody has seen it in the real game yet. The
+Windows setup steps come from the LandSandBoat guides and have not been tried on the PC.
 
 ## Part 1: set up the gaming PC
 
@@ -66,30 +66,42 @@ Do this before changing any code:
 
 Goal: one adventurer logs in, appears in your zone, walks around and accepts a party invite.
 
-Do these in order. The last column shows what can check each step.
+The code is in `src/map/adventurers/`. It is core code, not a module, because modules are not built
+into `xi_test`.
 
-| # | Task | Check with |
-|---|---|---|
-| 1 | Add an empty C++ module, `modules/living_adventurers/`, and list it in `modules/init.txt` | Build |
-| 2 | Decide how the module reaches the sessions: a small core hook, or its own list | Build |
-| 3 | Create one adventurer account and character, with an ID below `0x01000000` | `xi_test` |
-| 4 | Block normal logins to that account | `xi_test` or a login attempt |
-| 5 | Log it in with a pretend connection when a player enters its zone | `xi_test` |
-| 6 | Keep the connection alive, and empty its outgoing packets | `xi_test` |
-| 7 | Make it walk between nearby points | `xi_test`, then the game |
-| 8 | Accept a party invite after a short pause | `xi_test`, then the game |
-| 9 | Log it out cleanly when the last player leaves | `xi_test` |
-| 10 | Log the average and worst time spent on it | Server log |
+| Part | Where |
+|---|---|
+| Login, walking, invites, logout, time used | `src/map/adventurers/adventurers.cpp` |
+| Which characters are adventurers | `sql/adventurers.sql` |
+| On/off switch and logout delay | `settings/default/main.lua`, "LIVING ADVENTURERS" |
+| GM commands | `scripts/commands/addadventurer.lua`, `deladventurer.lua` |
+| Tests | `scripts/tests/systems/adventurers.lua` |
 
-Code to read first:
+### Results on the Mac, December 31, 2026
 
-- `src/test/test_char.cpp`: creates a character
-- `src/test/lua/lua_simulation.cpp`, `spawnPlayer`: creates the connection
-- `src/test/lua/helpers/lua_client_entity_pair_packets.cpp`, `sendZonePackets`: enters a zone
-- `src/map/map_session_container.cpp`, `cleanupSessions`: removes silent players
-- `src/map/packets/c2s/0x074_group_solicit_res.cpp`: answers a party invite
-- `src/map/utils/moduleutils.h`: what a C++ module can hook into
-- `modules/custom/cpp/ah_pagination.cpp`: a working C++ module
+| Check | Result |
+|---|---|
+| Adventurer tests | All 9 pass. Four of them fail, as they should, when the code is broken on purpose |
+| Standard tests | All 2,100 pass |
+| Live server with real timers | Stayed online 154 seconds. The server drops silent players after 60 |
+| Logout | Left 90 seconds after the last player, as set for that check |
+| Time used, 25 adventurers | About 14 us per zone tick once logged in. Worst tick about 5 ms |
+
+- The time covers our code only, not what the server spends on any extra character.
+- The live check took minutes, not the full hour listed below.
+- `pathfind: a roam leg never crosses out of its region` failed once in about 20 runs. It uses random
+  positions and none of our code. If it fails, run it again.
+- `tools/headlessxi` cannot enter a zone as it is. Its login packet lacks a checksum the server
+  needs.
+
+### Try it in the game
+
+- [ ] Set `ENABLE_ADVENTURERS = true` in `settings/main.lua`, then restart `xi_map`
+- [ ] Stand somewhere open and type `!addadventurer Somename` (GM level 4). Race 1-8 and job 1-6 can
+  follow the name
+- [ ] Watch it walk, invite it, then leave the zone and come back after three minutes
+
+`!deladventurer Somename` deletes one that is online.
 
 Milestone 1 is finished when:
 
@@ -98,7 +110,7 @@ Milestone 1 is finished when:
 - [ ] You can invite it, and it shows correctly in the party list
 - [ ] It stays connected for one hour
 - [ ] It leaves cleanly, and can come back
-- [ ] The standard tests still pass
+- [x] The standard tests still pass
 
 ## Testing without the game
 
@@ -123,14 +135,14 @@ needed. It can already:
 | How it looks, moves and animates | No. Needs the real game |
 | Whether the real client allows the invite | No. Needs the real game |
 
-There is also a small Python client, `tools/headlessxi/hxiclient.py`. It can log in to a running
-server, say one line and log out. It ignores what the server sends back, so it only proves that
-login works.
+There is also a small Python client, `tools/headlessxi/hxiclient.py`. It reaches the login server
+but not a zone, see the results above.
 
 ## Using the Mac
 
-The plan is to build milestone 1 here first, using `xi_test` in Docker. The Mac cannot run the game.
-Once the tests pass and the work is pushed, the Docker files on the Mac can be deleted.
+Milestone 1 was built and tested here with `xi_test` in Docker. The Mac cannot run the game. To do it
+again, build the image from `docker/ubuntu.Dockerfile` with `--target staging`. The ready-made image
+is for Intel only, and slow on this Mac.
 
 - Use it to write code, run tests and draw walking routes on a map.
 - Use the PC for the checks marked "the game".
