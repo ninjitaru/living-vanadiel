@@ -9,6 +9,8 @@ describe('Death during a pending Warp effect', function()
     end
 
     before_each(function()
+        xi.test.world:setSetting('main.REVIVE_IN_PLACE', false)
+
         -- Home point in Port San d'Oria but die in West Ronfaure
         player = xi.test.world:spawnPlayer({ zone = xi.zone.PORT_SAN_DORIA, job = xi.job.WHM, level = 30 })
         player:setHomePoint()

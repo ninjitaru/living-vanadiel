@@ -302,6 +302,8 @@ local outpostDestinations =
     [xi.region.TAVNAZIAN_ARCHIPELAGO] = { -535.861,  -7.149,  -53.628, 122,  24 }, -- Tavnazia (R)
 }
 
+xi.teleport.outpostDestinations = outpostDestinations
+
 xi.teleport.toOutpost = function(player, region)
     local dest = outpostDestinations[region]
     player:setPos(unpack(dest))

@@ -87,6 +87,9 @@ public:
     // True if the entity is on a waypoint.
     auto OnPoint() const -> bool;
 
+    // Walk this many yalms per second, whatever the owner's speed is. 0 goes back to that speed.
+    auto SetPace(float yalmsPerSecond) -> void;
+
     // Stop pathfinding after this much distance has been walked.
     auto LimitDistance(float maxDistance) -> void;
 
@@ -168,6 +171,7 @@ private:
     std::vector<pathpoint_t> patrol_;
     std::vector<position_t>  turnPoints_;
     float                    distanceFromPoint_;
+    float                    pace_{ 0.0f };
 
     uint8        pathFlags_;
     uint8        patrolFlags_;

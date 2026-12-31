@@ -21,6 +21,7 @@
 
 #include "0x0b6_chat_name.h"
 
+#include "adventurers/adventurers.h"
 #include "common/ipc_structs.h"
 #include "common/settings.h"
 #include "data/enums/msg_basic.h"
@@ -95,4 +96,5 @@ void GP_CLI_COMMAND_CHAT_NAME::process(MapSession* PSession, CCharEntity* PChar)
 
     // TODO: Don't pass around Scheduler& through PSession
     auditTell(*PSession->scheduler, PChar, recipientName, rawMessage);
+    adventurers::onChat(PChar, rawMessage, adventurers::Hearing::Tell, recipientName);
 }

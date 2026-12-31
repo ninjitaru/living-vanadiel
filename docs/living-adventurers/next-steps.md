@@ -10,6 +10,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Build and test milestone 1 on the Mac, without the game (part 2)
 - [x] Fight together, go on own errands, travel between zones (part 3)
 - [x] Revive in place
+- [x] Better gear, fast travel, tips, gifts and farming together (part 4)
 - [ ] Set up the gaming PC (part 1)
 - [ ] Check it in the real game on the PC
 - [ ] One simple quest together
@@ -101,7 +102,8 @@ into `xi_test`.
 
 ### Try it in the game
 
-- [ ] Set `ENABLE_ADVENTURERS = true` in `settings/main.lua`, then restart `xi_map`
+- [ ] Adventurers are on by default. If you copied `settings/main.lua` before January 2027, set
+  `ENABLE_ADVENTURERS = true` there, then restart `xi_map`
 - [ ] Stand somewhere open and type `!addadventurer Somename` (GM level 4). Race 1-8 and job 1-6 can
   follow the name
 - [ ] Watch it walk, invite it, then leave the zone and come back after three minutes
@@ -124,22 +126,52 @@ server picks up changes to that file without a restart. See [design.md](design.m
 
 | Tests in `scripts/tests/systems/` | What they check |
 |---|---|
-| `adventurers_together.lua` (13) | Personality, following, fighting, levels, jobs, leaving, death |
+| `adventurers_together.lua` (14) | Personality, following, fighting, levels, jobs, leaving, death |
 | `adventurers_travel.lua` (6) | Where monsters are, routes, leaving a city to hunt, travelling unseen |
 | `revive_in_place.lua` (7) | Waiting times, full HP and MP, no EXP loss, adventurers too |
 
 ### Try it in the game
 
-- [ ] Set `REVIVE_IN_PLACE = true` as well in `settings/main.lua`
+- [ ] Revive in place is on by default too. An older `settings/main.lua` needs `REVIVE_IN_PLACE = true`
 - [ ] Create one in a city with `!addadventurer Somename` and wait. It should leave to hunt
 - [ ] Invite one in the wild and fight. It should join in and level up
 - [ ] Stop playing for a few minutes. It should say goodbye and leave
 - [ ] Die twice. You should wait 10 seconds, then 20
 
+## Part 4: gear, travel and talking
+
+See [design.md](design.md) for the rules.
+
+| Part | Where |
+|---|---|
+| What is best, and how to get it | `scripts/globals/adventurers/gear.lua` |
+| Ways to travel, and the fastest one | `scripts/globals/adventurers/travel.lua` |
+| What they say and understand | `scripts/globals/adventurers/talk.lua` |
+| Where items come from (generated) | `gear_sources.lua`, by `tools/build_gear_sources.py` |
+| Walking distances (generated) | `walks.lua`, by `tools/build_walks.py` |
+
+Run a generator again when its source data changes, for example after a LandSandBoat update. The
+walking one needs `g++`, so use the Docker image.
+
+| Tests in `scripts/tests/systems/` | What they check |
+|---|---|
+| `adventurers_gear.lua` (7) | Wearing, choosing and buying gear, fastest way, blocked exits |
+| `adventurers_talk.lua` (11) | Questions, shortcut, staying together, gift by trade, farming |
+
+### Try it in the game
+
+If you already had a database, run `py -3 .\tools\dbtool.py update` first.
+
+- [ ] Ask one "how do I get to Jeuno?" in say, then in party chat
+- [ ] Say "yes" to the shortcut. The party should arrive at the zone line with you
+- [ ] Ask "what gear should I upgrade?" and accept the farming offer
+- [ ] Accept a gift. A normal trade window should open
+- [ ] Watch one in a city. It should walk to a shop and change clothes
+
 ### Not done yet
 
-- Better gear than the starting set
-- Boats, airships and teleports, and zones that need a key item
+- Quests for gear, and loot from battlefields and chests
+- Mission locks on zones, except the few listed by hand
 - Moving on while no player is online at all
 
 ## Testing without the game
@@ -161,7 +193,8 @@ needed. It can already:
 | Quests, items and levels | Yes |
 | Catching up on time away | Yes, by moving time forward |
 | Nearby chat and keywords | Yes |
-| Private messages and party chat | No. They go through `xi_world`, which `xi_test` does not process |
+| Questions to adventurers in say and party chat | Yes |
+| Private messages and party chat between players | No. They go through `xi_world`, which `xi_test` does not process |
 | How it looks, moves and animates | No. Needs the real game |
 | Whether the real client allows the invite | No. Needs the real game |
 

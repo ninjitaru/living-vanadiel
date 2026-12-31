@@ -23,6 +23,7 @@ describe('Instance rules', function()
     end)
 
     it('fails three minutes after everyone in it dies', function()
+        xi.test.world:setSetting('main.REVIVE_IN_PLACE', false)
         local player   = enterRequiem()
         local instance = assert(player:getInstance())
 

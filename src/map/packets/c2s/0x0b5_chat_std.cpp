@@ -21,6 +21,7 @@
 
 #include "0x0b5_chat_std.h"
 
+#include "adventurers/adventurers.h"
 #include "aman.h"
 #include "command_handler.h"
 #include "common/ipc_structs.h"
@@ -172,6 +173,7 @@ void GP_CLI_COMMAND_CHAT_STD::process(MapSession* PSession, CCharEntity* PChar) 
             // TODO: Don't pass around Scheduler& through PSession
             auditChat(*PSession->scheduler, PChar, "SAY", rawMessage);
             PChar->loc.zone->PushPacket(PChar, CHAR_INRANGE, std::make_unique<GP_SERV_COMMAND_CHAT_STD>(PChar, MESSAGE_SAY, rawMessage));
+            adventurers::onChat(PChar, rawMessage, adventurers::Hearing::Say);
         }
         break;
         case GP_CLI_COMMAND_CHAT_STD_KIND::Emote:
@@ -251,6 +253,7 @@ void GP_CLI_COMMAND_CHAT_STD::process(MapSession* PSession, CCharEntity* PChar) 
 
                 // TODO: Don't pass around Scheduler& through PSession
                 auditChat(*PSession->scheduler, PChar, "PARTY", rawMessage);
+                adventurers::onChat(PChar, rawMessage, adventurers::Hearing::Party);
             }
         }
         break;

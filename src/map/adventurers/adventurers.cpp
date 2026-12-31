@@ -39,6 +39,9 @@
 #include "enums/chat_message_type.h"
 #include "enums/packet_c2s.h"
 #include "enums/party_kind.h"
+#include "items.h"
+#include "items/item_weapon.h"
+#include "items/transactions/player_trade.h"
 #include "lua/lua_base_entity.h"
 #include "map_networking.h"
 #include "map_session.h"
@@ -46,20 +49,35 @@
 #include "packet_system.h"
 #include "packets/c2s/0x00a_login.h"
 #include "packets/c2s/0x01a_action.h"
+#include "packets/c2s/0x032_trade_req.h"
+#include "packets/c2s/0x033_trade_res.h"
+#include "packets/c2s/0x034_trade_list.h"
+#include "packets/c2s/0x041_trophy_entry.h"
+#include "packets/c2s/0x042_trophy_absence.h"
+#include "packets/c2s/0x05b_eventend.h"
 #include "packets/c2s/0x05e_maprect.h"
 #include "packets/c2s/0x06f_group_leave.h"
 #include "packets/c2s/0x074_group_solicit_res.h"
+#include "packets/c2s/0x083_shop_buy.h"
+#include "packets/c2s/0x084_shop_sell_req.h"
+#include "packets/c2s/0x085_shop_sell_set.h"
 #include "packets/c2s/0x0e8_camp.h"
 #include "packets/c2s/0x100_myroom_job.h"
 #include "packets/s2c/0x017_chat_std.h"
 #include "party.h"
+#include "status_effect_container.h"
+#include "trade_container.h"
+#include "treasure_pool.h"
 #include "utils/charutils.h"
+#include "utils/itemutils.h"
 #include "zone.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <deque>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 
 namespace
@@ -81,16 +99,32 @@ constexpr auto  kInviteReplyDelay = 3s;
 constexpr auto  kLoginRetryDelay  = 60s;
 constexpr auto  kCostReportPeriod = 5min;
 constexpr auto  kThinkInterval    = 1s;
-constexpr auto  kUnseenLegTime    = 5min; // to cross a zone that nobody is watching
-constexpr auto  kStuckTime        = 90s;  // without getting anywhere before it takes the exit regardless
+constexpr auto  kDefaultLegTime   = 5min;  // to cross a zone that nobody is watching
+constexpr float kFallingBehind    = 10.0f; // Yalms behind the player it follows
+constexpr float kCatchUp          = 1.2f;
+constexpr auto  kKeepPartyTime    = 60s; // for a party member to turn up in the next zone
+constexpr auto  kStuckTime        = 90s; // without getting anywhere before it takes the exit regardless
 constexpr float kExitDistance     = 8.0f;
 constexpr float kRepathDistance   = 2.0f;
 constexpr float kMovedDistance    = 0.5f;
 constexpr float kArrivedDistance  = 5.0f;
+constexpr float kHearingDistance  = 20.0f;
 
 // The jobs a new character can pick
 constexpr uint8 kFirstJob = 1;
 constexpr uint8 kLastJob  = 6;
+
+// One step of a journey: walk to a spot, then leave from there to the next zone
+struct Leg
+{
+    xi::ZoneId from{};
+    position_t start{};
+    uint32     exitId{ 0 }; // 0 when it leaves by crystal, ship or anything else that is not on foot
+    xi::ZoneId to{};
+    position_t arrival{};
+    uint32     seconds{ 0 };
+    bool       rides{ false }; // on a chocobo
+};
 
 // The player it travels with
 struct Companion
@@ -116,10 +150,13 @@ struct Adventurer
     adventurers::Personality personality;
     std::string              errand;
     uint32                   errandSince{ 0 };
-    xi::ZoneId               goalZone{}; // Unknown when it is not travelling
+    std::deque<Leg>          trip; // Empty when it is not travelling
 
     // Used while travelling with nobody around
     Maybe<timer::time_point> nextLegAt;
+
+    // Set between two zones while it is still in a party
+    Maybe<timer::time_point> keepPartyUntil;
 
     // Everything below is only used while logged in
     bool                       online{ false };
@@ -135,7 +172,10 @@ struct Adventurer
     Companion                  companion;
     position_t                 travelPos{};
     timer::time_point          travelProgress{};
-    sol::table                 mind; // Kept by scripts/globals/adventurers.lua
+    sol::table                 mind;  // Kept by scripts/globals/adventurers.lua
+    sol::table                 notes; // The same, but it survives a change of zone
+    uint16                     tradeItem{ 0 };
+    bool                       tradePlaced{ false };
 };
 
 struct Cost
@@ -185,6 +225,13 @@ void discardPackets(CCharEntity* PChar)
     }
 }
 
+// The database takes a character without a session row out of its party
+void deleteSessionRow(Adventurer& adventurer)
+{
+    adventurer.keepPartyUntil.reset();
+    db::preparedStmt("DELETE FROM accounts_sessions WHERE charid = ?", adventurer.charId);
+}
+
 void closeSession(Adventurer& adventurer)
 {
     adventurer.path.reset();
@@ -200,7 +247,10 @@ void closeSession(Adventurer& adventurer)
         gNetworking->sessions().destroySession(PSession);
     }
 
-    db::preparedStmt("DELETE FROM accounts_sessions WHERE charid = ?", adventurer.charId);
+    if (!adventurer.keepPartyUntil)
+    {
+        deleteSessionRow(adventurer);
+    }
 }
 
 auto newMind(const Adventurer& adventurer) -> sol::table
@@ -222,48 +272,126 @@ void setZone(Adventurer& adventurer, const xi::ZoneId zoneId, const position_t& 
                      adventurer.charId);
 }
 
-void setGoal(Adventurer& adventurer, const xi::ZoneId zoneId)
+auto writeTrip(const std::deque<Leg>& trip) -> std::string
 {
-    if (adventurer.goalZone == zoneId)
+    std::string text;
+    for (const auto& leg : trip)
+    {
+        const auto rides = static_cast<uint8>(leg.rides);
+        text += fmt::format("{} {:.2f} {:.2f} {:.2f} {} {} {:.2f} {:.2f} {:.2f} {} {} {} ",
+                            static_cast<uint16>(leg.from),
+                            leg.start.x,
+                            leg.start.y,
+                            leg.start.z,
+                            leg.exitId,
+                            static_cast<uint16>(leg.to),
+                            leg.arrival.x,
+                            leg.arrival.y,
+                            leg.arrival.z,
+                            leg.arrival.rotation,
+                            leg.seconds,
+                            rides);
+    }
+
+    return text;
+}
+
+auto readTrip(const std::string& text) -> std::deque<Leg>
+{
+    std::deque<Leg>    trip;
+    std::istringstream stream(text);
+
+    Leg    leg;
+    uint16 from     = 0;
+    uint16 to       = 0;
+    uint16 rotation = 0;
+    while (stream >> from >> leg.start.x >> leg.start.y >> leg.start.z >> leg.exitId >> to >> leg.arrival.x >> leg.arrival.y >> leg.arrival.z >> rotation >> leg.seconds >> leg.rides)
+    {
+        leg.from             = static_cast<xi::ZoneId>(from);
+        leg.to               = static_cast<xi::ZoneId>(to);
+        leg.arrival.rotation = static_cast<uint8>(rotation);
+        trip.push_back(leg);
+    }
+
+    return trip;
+}
+
+// Saved, so that a journey goes on after a restart
+void setTrip(Adventurer& adventurer, std::deque<Leg> trip)
+{
+    if (adventurer.trip.empty() && trip.empty())
     {
         return;
     }
 
-    adventurer.goalZone = zoneId;
-    db::preparedStmt("UPDATE adventurers SET goal_zone = ? WHERE charid = ?", zoneId, adventurer.charId);
+    adventurer.trip = std::move(trip);
+    db::preparedStmt("UPDATE adventurers SET trip = ? WHERE charid = ?", writeTrip(adventurer.trip), adventurer.charId);
+}
+
+// Drops the first leg if that brought it here, and the whole trip if it ended up somewhere else
+void continueTrip(Adventurer& adventurer)
+{
+    if (adventurer.trip.empty() || adventurer.trip.front().from == adventurer.zoneId)
+    {
+        return;
+    }
+
+    auto rest = adventurer.trip;
+    rest.pop_front();
+    if (adventurer.trip.front().to != adventurer.zoneId)
+    {
+        rest.clear();
+    }
+
+    setTrip(adventurer, std::move(rest));
+}
+
+auto walkingTrip(const xi::ZoneId from, const xi::ZoneId to) -> std::deque<Leg>
+{
+    std::deque<Leg> trip;
+    for (const auto& step : adventurers::atlas::findRoute(from, to))
+    {
+        trip.push_back(Leg{
+            .from    = step.from,
+            .start   = step.exit.Origin,
+            .exitId  = step.exit.Id,
+            .to      = step.exit.DestinationZone,
+            .arrival = step.exit.Destination,
+            .seconds = static_cast<uint32>(std::chrono::seconds(kDefaultLegTime).count()),
+        });
+    }
+
+    return trip;
 }
 
 // Moves on one zone at a time while nobody is there to see it
 void travelUnseen(Adventurer& adventurer, const timer::time_point tick)
 {
-    if (adventurer.goalZone == xi::ZoneId::Unknown)
+    if (adventurer.trip.empty())
     {
         return;
     }
 
     if (!adventurer.nextLegAt)
     {
-        adventurer.nextLegAt = tick + kUnseenLegTime;
+        adventurer.nextLegAt = tick + std::chrono::seconds(adventurer.trip.front().seconds);
         return;
     }
 
-    while (adventurer.goalZone != xi::ZoneId::Unknown && tick >= *adventurer.nextLegAt)
+    while (!adventurer.trip.empty() && tick >= *adventurer.nextLegAt)
     {
-        const auto route = adventurers::atlas::findRoute(adventurer.zoneId, adventurer.goalZone);
-        if (route.empty())
+        const auto leg = adventurer.trip.front();
+        setZone(adventurer, leg.to, leg.arrival);
+        continueTrip(adventurer);
+        if (!adventurer.trip.empty())
         {
-            setGoal(adventurer, xi::ZoneId::Unknown);
-            return;
+            *adventurer.nextLegAt += std::chrono::seconds(adventurer.trip.front().seconds);
         }
+    }
 
-        const auto& exit = route.front().exit;
-        setZone(adventurer, exit.DestinationZone, exit.Destination);
-        *adventurer.nextLegAt += kUnseenLegTime;
-
-        if (adventurer.zoneId == adventurer.goalZone)
-        {
-            setGoal(adventurer, xi::ZoneId::Unknown);
-        }
+    if (adventurer.trip.empty())
+    {
+        adventurer.nextLegAt.reset();
     }
 }
 
@@ -276,7 +404,8 @@ void logIn(Adventurer& adventurer, CZone* PZone, const timer::time_point tick)
     const auto            address = sessionAddress(adventurer.charId);
     std::array<uint8, 20> sessionKey{};
 
-    if (!db::preparedStmt("REPLACE INTO accounts_sessions(accid, charid, session_key, client_addr, client_port) VALUES(?, ?, ?, ?, ?)",
+    if (!db::preparedStmt("INSERT INTO accounts_sessions(accid, charid, session_key, client_addr, client_port) VALUES(?, ?, ?, ?, ?) "
+                          "ON DUPLICATE KEY UPDATE session_key = VALUES(session_key), client_addr = VALUES(client_addr), client_port = VALUES(client_port)",
                           adventurer.accountId,
                           adventurer.charId,
                           sessionKey,
@@ -286,6 +415,8 @@ void logIn(Adventurer& adventurer, CZone* PZone, const timer::time_point tick)
         ShowErrorFmt("Adventurer {} could not get a session", adventurer.charId);
         return;
     }
+
+    adventurer.keepPartyUntil.reset();
 
     auto* PSession            = gNetworking->sessions().createSession(address);
     PSession->charID          = adventurer.charId;
@@ -311,12 +442,20 @@ void logIn(Adventurer& adventurer, CZone* PZone, const timer::time_point tick)
     // No client will report that it finished loading
     PSession->hasSentGameOk = true;
     PSession->gameOkTime    = timer::now();
+    PChar->ReloadPartyInc();
 
     adventurer.online   = true;
     adventurer.anchor   = PChar->loc.p;
     adventurer.path     = std::make_unique<CPathFind>(PChar);
     adventurer.nextWalk = tick + kMinRest;
     adventurer.mind     = newMind(adventurer);
+    if (!adventurer.notes.valid())
+    {
+        adventurer.notes = lua.create_table();
+    }
+
+    adventurer.mind["notes"] = adventurer.notes;
+    adventurer.tradeItem     = 0;
     adventurer.nextLegAt.reset();
     adventurer.travelProgress = tick;
 
@@ -349,7 +488,7 @@ void forceLogOut(Adventurer& adventurer)
     closeSession(adventurer);
 }
 
-void finishLeaving(Adventurer& adventurer, const CCharEntity* PChar)
+void finishLeaving(Adventurer& adventurer, const CCharEntity* PChar, const timer::time_point tick)
 {
     const auto name = PChar->getName();
 
@@ -357,13 +496,13 @@ void finishLeaving(Adventurer& adventurer, const CCharEntity* PChar)
     if (PChar->loc.destination != xi::ZoneId::Unknown && PChar->loc.destination != adventurer.zoneId)
     {
         setZone(adventurer, PChar->loc.destination, PChar->loc.p);
+        if (PChar->PParty != nullptr)
+        {
+            adventurer.keepPartyUntil = tick + kKeepPartyTime;
+        }
     }
 
-    if (adventurer.zoneId == adventurer.goalZone)
-    {
-        setGoal(adventurer, xi::ZoneId::Unknown);
-    }
-
+    continueTrip(adventurer);
     closeSession(adventurer);
     ShowInfoFmt("Adventurer {} left", name);
 }
@@ -395,6 +534,14 @@ void answerInvite(Adventurer& adventurer, MapSession* PSession, const timer::tim
 }
 
 // Keeps within reach of a moving target
+// How fast a real client moves. The server's own walking speed is that of a monster strolling about.
+auto paceOf(const CCharEntity* PChar) -> float
+{
+    // A mount's speed is sent as half of what it is
+    const float speed = PChar->isMounted() ? PChar->GetSpeed() * 2.0f : PChar->GetSpeed();
+    return speed / 10.0f;
+}
+
 void approach(Adventurer& adventurer, const CCharEntity* PChar, const position_t& goal, const float reach, const timer::time_point tick)
 {
     if (distance(PChar->loc.p, goal) <= reach)
@@ -422,17 +569,26 @@ void face(CCharEntity* PChar, const position_t& target)
     }
 }
 
-// Walks to the next exit and through it
+// Leaves for another zone without a zone line
+void warp(CCharEntity* PChar, const xi::ZoneId zoneId, const position_t& pos)
+{
+    PChar->loc.p               = pos;
+    PChar->loc.destination     = zoneId;
+    PChar->loc.boundary        = 0;
+    PChar->requestedZoneChange = true;
+    PChar->status              = xi::Status::Disappear;
+}
+
+// Walks to where the next leg starts, then leaves
 void travel(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point tick)
 {
-    const auto route = adventurers::atlas::findRoute(adventurer.zoneId, adventurer.goalZone);
-    if (route.empty())
+    continueTrip(adventurer);
+    if (adventurer.trip.empty())
     {
-        setGoal(adventurer, xi::ZoneId::Unknown);
         return;
     }
 
-    const auto& exit = route.front().exit;
+    const auto& leg = adventurer.trip.front();
     if (distance(PChar->loc.p, adventurer.travelPos) > kMovedDistance * 10)
     {
         adventurer.travelPos      = PChar->loc.p;
@@ -440,22 +596,26 @@ void travel(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point 
     }
 
     const auto stuck = tick > adventurer.travelProgress + kStuckTime;
-    if (distance(PChar->loc.p, exit.Origin) > kExitDistance && !stuck)
+    if (distance(PChar->loc.p, leg.start) > kExitDistance && !stuck)
     {
-        approach(adventurer, PChar, exit.Origin, kExitDistance * 0.5f, tick);
+        approach(adventurer, PChar, leg.start, kExitDistance * 0.5f, tick);
         return;
     }
 
     if (stuck)
     {
         ShowWarningFmt("Adventurer {} could not walk to its exit in {}", PChar->getName(), PChar->loc.zone->getName());
-        PChar->loc.p = exit.Origin;
+    }
+
+    if (leg.exitId == 0 || stuck)
+    {
+        warp(PChar, leg.to, leg.arrival);
+        return;
     }
 
     const auto packet                            = makePacket<GP_CLI_COMMAND_MAPRECT>();
-    packet->as<GP_CLI_COMMAND_MAPRECT>()->RectID = exit.Id;
+    packet->as<GP_CLI_COMMAND_MAPRECT>()->RectID = leg.exitId;
     send(findSession(adventurer), *packet);
-    adventurer.travelProgress = tick;
 }
 
 void move(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point tick)
@@ -465,6 +625,9 @@ void move(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point ti
         adventurer.path->Clear();
         return;
     }
+
+    PChar->UpdateSpeed(false);
+    adventurer.path->SetPace(paceOf(PChar));
 
     if (PChar->PAI->IsEngaged())
     {
@@ -481,12 +644,17 @@ void move(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point ti
         const auto* PLeader = PChar->loc.zone->GetCharByID(adventurer.follow->charId);
         if (PLeader != nullptr)
         {
+            if (distance(PChar->loc.p, PLeader->loc.p) > kFallingBehind)
+            {
+                adventurer.path->SetPace(paceOf(PChar) * kCatchUp);
+            }
+
             approach(adventurer, PChar, PLeader->loc.p, adventurer.follow->distance, tick);
         }
         return;
     }
 
-    if (adventurer.goalZone != xi::ZoneId::Unknown)
+    if (!adventurer.trip.empty())
     {
         travel(adventurer, PChar, tick);
         return;
@@ -590,7 +758,8 @@ void think(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point t
     mind["inParty"]  = PChar->PParty != nullptr;
     mind["hasGroup"] = companion.charId != 0;
     mind["zone"]     = adventurer.zoneId;
-    mind["travels"]  = adventurer.goalZone != xi::ZoneId::Unknown;
+    mind["travels"]  = !adventurer.trip.empty();
+    mind["rides"]    = !adventurer.trip.empty() && adventurer.trip.front().rides;
 
     if (companion.charId != 0)
     {
@@ -624,6 +793,20 @@ void think(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point t
     }
 }
 
+// Cutscenes can start by just entering a zone. There is nobody to watch them.
+void skipEvent(MapSession* PSession)
+{
+    const auto* PChar  = PSession->PChar.get();
+    const auto  packet = makePacket<GP_CLI_COMMAND_EVENTEND>();
+    auto*       fields = packet->as<GP_CLI_COMMAND_EVENTEND>();
+    fields->UniqueNo   = PChar->id;
+    fields->ActIndex   = PChar->targid;
+    fields->Mode       = static_cast<uint16>(GP_CLI_COMMAND_EVENTEND_MODE::End);
+    fields->EventNum   = static_cast<uint16>(PChar->getZone());
+    fields->EventPara  = PChar->currentEvent->eventId;
+    send(PSession, *packet);
+}
+
 void update(Adventurer& adventurer, const timer::time_point tick)
 {
     auto* PSession = findSession(adventurer);
@@ -638,12 +821,18 @@ void update(Adventurer& adventurer, const timer::time_point tick)
     // removeCharFromZone has taken it out of the zone
     if (PSession->blowfish.status == BLOWFISH_PENDING_ZONE)
     {
-        finishLeaving(adventurer, PChar);
+        finishLeaving(adventurer, PChar, tick);
         return;
     }
 
     PSession->tapLastUpdate();
     discardPackets(PChar);
+
+    if (PChar->isInEvent())
+    {
+        skipEvent(PSession);
+        return;
+    }
 
     if (PChar->status == xi::Status::Normal)
     {
@@ -870,7 +1059,8 @@ void say(const uint32 charId, const std::string& message)
 }
 
 // The nearest unclaimed monster of a difficulty (EMobDifficulty) it wants. skipId is one it could not reach.
-auto findPrey(const uint32 charId, const float range, const uint8 easiest, const uint8 hardest, const uint32 skipId) -> sol::object
+// With a name, only that kind will do.
+auto findPrey(const uint32 charId, const float range, const uint8 easiest, const uint8 hardest, const uint32 skipId, const sol::optional<std::string>& name) -> sol::object
 {
     auto* PSession = onlineSession(charId);
     if (PSession == nullptr)
@@ -885,7 +1075,8 @@ auto findPrey(const uint32 charId, const float range, const uint8 easiest, const
         [&](CMobEntity* PMob)
         {
             if (PMob->PAI->IsSpawned() && PMob->isAlive() && PMob->status == xi::Status::Update && PMob->allegiance == xi::Allegiance::Mob &&
-                PMob->m_OwnerID.UniqueNo == 0 && !PMob->PAI->IsEngaged() && !PMob->PAI->IsUntargetable() && PMob->id != skipId)
+                PMob->m_OwnerID.UniqueNo == 0 && !PMob->PAI->IsEngaged() && !PMob->PAI->IsUntargetable() && PMob->id != skipId &&
+                (!name || PMob->getName() == *name))
             {
                 const auto away       = distance(PChar->loc.p, PMob->loc.p);
                 const auto difficulty = static_cast<uint8>(charutils::CheckMob(PChar->GetMLevel(), PMob));
@@ -940,6 +1131,280 @@ auto findAttacker(const uint32 charId, const float range) -> sol::object
     }
 
     return sol::make_object(lua, CLuaBaseEntity(PNearest));
+}
+
+//
+// Shops. The keeper has to be talked to first, which fills the shop.
+//
+
+auto buy(const uint32 charId, const uint16 itemId) -> bool
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return false;
+    }
+
+    auto* PShop = PSession->PChar->Container;
+    for (uint8 slot = 0; slot < PShop->getExSize(); ++slot)
+    {
+        if (PShop->getItemID(slot) == itemId)
+        {
+            const auto packet     = makePacket<GP_CLI_COMMAND_SHOP_BUY>();
+            auto*      fields     = packet->as<GP_CLI_COMMAND_SHOP_BUY>();
+            fields->ItemNum       = 1;
+            fields->ShopItemIndex = slot;
+            send(PSession, *packet);
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void sell(const uint32 charId, const uint8 slot)
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return;
+    }
+
+    const auto* PItem = PSession->PChar->getStorage(xi::Container::Inventory)->GetItem(slot);
+    if (slot == 0 || PItem == nullptr || PItem->hasFlag(xi::ItemFlag::NoSale))
+    {
+        return;
+    }
+
+    const auto request                                         = makePacket<GP_CLI_COMMAND_SHOP_SELL_REQ>();
+    request->as<GP_CLI_COMMAND_SHOP_SELL_REQ>()->ItemNum       = PItem->getQuantity();
+    request->as<GP_CLI_COMMAND_SHOP_SELL_REQ>()->ItemNo        = PItem->getID();
+    request->as<GP_CLI_COMMAND_SHOP_SELL_REQ>()->ItemIndex     = slot;
+    const auto confirmation                                    = makePacket<GP_CLI_COMMAND_SHOP_SELL_SET>();
+    confirmation->as<GP_CLI_COMMAND_SHOP_SELL_SET>()->SellFlag = 1;
+    send(PSession, *request);
+    send(PSession, *confirmation);
+}
+
+//
+// Treasure. Every item it has neither cast a lot for nor passed on.
+//
+
+auto treasure(const uint32 charId) -> sol::table
+{
+    auto  items    = lua.create_table();
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr || PSession->PChar->PTreasurePool == nullptr)
+    {
+        return items;
+    }
+
+    auto* PChar = PSession->PChar.get();
+    for (uint8 slot = 0; slot < TREASUREPOOL_SIZE; ++slot)
+    {
+        const auto itemId = PChar->PTreasurePool->getItems()[slot].ID;
+        if (itemId != 0 && !PChar->PTreasurePool->hasLottedItem(PChar, slot) && !PChar->PTreasurePool->hasPassedItem(PChar, slot))
+        {
+            items.add(lua.create_table_with("slot", slot, "item", itemId));
+        }
+    }
+
+    return items;
+}
+
+void answerTreasure(const uint32 charId, const uint8 slot, const bool wants)
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return;
+    }
+
+    if (wants)
+    {
+        const auto packet                                          = makePacket<GP_CLI_COMMAND_TROPHY_ENTRY>();
+        packet->as<GP_CLI_COMMAND_TROPHY_ENTRY>()->TrophyItemIndex = slot;
+        send(PSession, *packet);
+        return;
+    }
+
+    const auto packet                                            = makePacket<GP_CLI_COMMAND_TROPHY_ABSENCE>();
+    packet->as<GP_CLI_COMMAND_TROPHY_ABSENCE>()->TrophyItemIndex = slot;
+    send(PSession, *packet);
+}
+
+//
+// Handing something over, in the normal trade window
+//
+
+void offerTrade(const uint32 charId, CLuaBaseEntity* target, const uint16 itemId)
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return;
+    }
+
+    auto& adventurer       = gRoster.at(charId);
+    adventurer.tradeItem   = itemId;
+    adventurer.tradePlaced = false;
+
+    const auto packet                                = makePacket<GP_CLI_COMMAND_TRADE_REQ>();
+    packet->as<GP_CLI_COMMAND_TRADE_REQ>()->UniqueNo = target->GetBaseEntity()->id;
+    packet->as<GP_CLI_COMMAND_TRADE_REQ>()->ActIndex = target->GetBaseEntity()->targid;
+    send(PSession, *packet);
+}
+
+void answerTrade(MapSession* PSession, const GP_CLI_COMMAND_TRADE_RES_KIND answer)
+{
+    const auto packet                            = makePacket<GP_CLI_COMMAND_TRADE_RES>();
+    packet->as<GP_CLI_COMMAND_TRADE_RES>()->Kind = static_cast<uint32>(answer);
+    send(PSession, *packet);
+}
+
+auto isWorn(const CCharEntity* PChar, const CItem* PItem) -> bool
+{
+    for (uint8 slot = SLOT_MAIN; slot <= SLOT_BACK; ++slot)
+    {
+        if (PChar->getEquip(static_cast<SLOTTYPE>(slot)) == PItem)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// Call until it says "closed". The other one accepts with their own trade window.
+auto continueTrade(const uint32 charId) -> std::string
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return "closed";
+    }
+
+    auto& adventurer = gRoster.at(charId);
+    auto* PChar      = PSession->PChar.get();
+    if (PChar->activePlayerTradeTransaction() == nullptr)
+    {
+        if (PChar->TradePending.entity.UniqueNo != 0 && !adventurer.tradePlaced)
+        {
+            return "waiting";
+        }
+
+        return "closed";
+    }
+
+    if (!adventurer.tradePlaced)
+    {
+        auto* PStorage = PChar->getStorage(xi::Container::Inventory);
+        for (uint8 slot = 1; slot <= PStorage->GetSize(); ++slot)
+        {
+            const auto* PItem = PStorage->GetItem(slot);
+            if (PItem != nullptr && PItem->getID() == adventurer.tradeItem && !isWorn(PChar, PItem))
+            {
+                const auto packet      = makePacket<GP_CLI_COMMAND_TRADE_LIST>();
+                auto*      fields      = packet->as<GP_CLI_COMMAND_TRADE_LIST>();
+                fields->TradeIndex     = 1; // The first one is for gil
+                fields->ItemNum        = 1;
+                fields->ItemNo         = adventurer.tradeItem;
+                fields->ItemIndex      = slot;
+                adventurer.tradePlaced = true;
+                send(PSession, *packet);
+                return "open";
+            }
+        }
+
+        answerTrade(PSession, GP_CLI_COMMAND_TRADE_RES_KIND::Cancell);
+        return "closed";
+    }
+
+    answerTrade(PSession, GP_CLI_COMMAND_TRADE_RES_KIND::Make);
+    return "open";
+}
+
+void cancelTrade(const uint32 charId)
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession != nullptr && PSession->PChar->TradePending.entity.UniqueNo != 0)
+    {
+        answerTrade(PSession, GP_CLI_COMMAND_TRADE_RES_KIND::Cancell);
+    }
+}
+
+// Legs as scripts/globals/adventurers/travel.lua makes them
+void startTrip(const uint32 charId, const sol::table& legs)
+{
+    const auto it = gRoster.find(charId);
+    if (it == gRoster.end())
+    {
+        return;
+    }
+
+    const auto readPosition = [](const sol::table& place) -> position_t
+    {
+        return { place.get_or(1, 0.0f), place.get_or(2, 0.0f), place.get_or(3, 0.0f), 0, place.get_or<uint8>(4, 0) };
+    };
+
+    std::deque<Leg> trip;
+    for (std::size_t index = 1; index <= legs.size(); ++index)
+    {
+        const sol::table leg = legs[index];
+        trip.push_back(Leg{
+            .from    = leg.get<xi::ZoneId>("from"),
+            .start   = readPosition(leg["start"]),
+            .exitId  = leg.get_or<uint32>("exit", 0),
+            .to      = leg.get<xi::ZoneId>("to"),
+            .arrival = readPosition(leg["arrival"]),
+            .seconds = static_cast<uint32>(leg.get_or("seconds", 0.0)),
+            .rides   = leg.get_or("rides", false),
+        });
+    }
+
+    it->second.follow.reset();
+    it->second.destination.reset();
+    it->second.nextLegAt.reset();
+    it->second.travelProgress = timer::now();
+    setTrip(it->second, std::move(trip));
+}
+
+auto exitsOf(const xi::ZoneId zoneId) -> sol::table
+{
+    const auto place = [](const position_t& pos) -> sol::table
+    {
+        return lua.create_table_with(1, pos.x, 2, pos.y, 3, pos.z, 4, pos.rotation);
+    };
+
+    auto exits = lua.create_table();
+    for (const auto& exit : adventurers::atlas::exitsOf(zoneId))
+    {
+        exits.add(lua.create_table_with("exit", exit.Id, "to", exit.DestinationZone, "start", place(exit.Origin), "arrival", place(exit.Destination)));
+    }
+
+    return exits;
+}
+
+// What the item scripts cannot see about a piece of equipment. Nil for anything else.
+auto equipment(const uint16 itemId) -> sol::object
+{
+    const auto* PItem = xi::items::lookup<CItemEquipment>(itemId);
+    if (PItem == nullptr || !PItem->isType(ITEM_EQUIPMENT))
+    {
+        return sol::lua_nil;
+    }
+
+    auto info = lua.create_table_with("level", PItem->getReqLvl(), "jobs", PItem->getJobs(), "slots", PItem->getEquipSlotId(), "shield", PItem->IsShield());
+    if (PItem->isType(ITEM_WEAPON))
+    {
+        const auto* PWeapon = static_cast<const CItemWeapon*>(PItem);
+        info["skill"]       = PWeapon->getSkillType();
+        info["damage"]      = PWeapon->getDamage();
+        info["delay"]       = PWeapon->getBaseDelay();
+        info["twoHanded"]   = PWeapon->isTwoHanded();
+    }
+
+    return info;
 }
 
 void setErrand(const uint32 charId, const std::string& errand)
@@ -1026,7 +1491,8 @@ void registerBody()
                               it->second.follow.reset();
                               it->second.destination.reset();
                               it->second.travelProgress = timer::now();
-                              setGoal(it->second, zoneId);
+                              it->second.nextLegAt.reset();
+                              setTrip(it->second, walkingTrip(it->second.zoneId, zoneId));
                           }
                       });
 
@@ -1053,6 +1519,31 @@ void registerBody()
                          return zones;
                      });
 
+    map.set_function("exits", &exitsOf);
+    map.set_function("canRide", &adventurers::atlas::canRide);
+    map.set_function("equipment", &equipment);
+
+    body.set_function("talk", [](const uint32 charId, CLuaBaseEntity* target)
+                      {
+                          sendAction(charId, Action::Talk, target->GetBaseEntity(), 0);
+                      });
+    body.set_function("tell", [](const uint32 charId, CLuaBaseEntity* target, const std::string& message)
+                      {
+                          auto* PSession = onlineSession(charId);
+                          auto* PTarget  = dynamic_cast<CCharEntity*>(target->GetBaseEntity());
+                          if (PSession != nullptr && PTarget != nullptr)
+                          {
+                              PTarget->pushPacket<GP_SERV_COMMAND_CHAT_STD>(PSession->PChar.get(), MESSAGE_TELL, message);
+                          }
+                      });
+    body.set_function("startTrip", &startTrip);
+    body.set_function("buy", &buy);
+    body.set_function("sell", &sell);
+    body.set_function("treasure", &treasure);
+    body.set_function("answerTreasure", &answerTreasure);
+    body.set_function("offerTrade", &offerTrade);
+    body.set_function("continueTrade", &continueTrade);
+    body.set_function("cancelTrade", &cancelTrade);
     body.set_function("rest", &rest);
     body.set_function("leaveParty", &leaveParty);
     body.set_function("changeJob", &changeJob);
@@ -1060,6 +1551,15 @@ void registerBody()
     body.set_function("findPrey", &findPrey);
     body.set_function("findAttacker", &findAttacker);
     body.set_function("setErrand", &setErrand);
+    body.set_function("mindOf", [](const uint32 charId) -> sol::object
+                      {
+                          if (onlineSession(charId) == nullptr)
+                          {
+                              return sol::lua_nil;
+                          }
+
+                          return gRoster.at(charId).mind;
+                      });
     body.set_function("isAdventurer", [](const uint32 charId) -> bool
                       {
                           return gRoster.contains(charId);
@@ -1088,7 +1588,7 @@ void init(MapNetworking& networking)
         entry.zoneId      = static_cast<xi::ZoneId>(rset->get<uint16>("pos_zone"));
         entry.errand      = rset->get<std::string>("errand");
         entry.errandSince = rset->get<uint32>("errand_since");
-        entry.goalZone    = static_cast<xi::ZoneId>(rset->get<uint16>("goal_zone"));
+        entry.trip        = readTrip(rset->get<std::string>("trip"));
         entry.personality = {
             .courage      = rset->get<uint8>("courage"),
             .kindness     = rset->get<uint8>("kindness"),
@@ -1290,6 +1790,7 @@ auto remove(const uint32 charId) -> bool
     }
 
     forceLogOut(it->second);
+    deleteSessionRow(it->second);
 
     // A trigger on `chars` clears the other character tables
     db::preparedStmt("DELETE FROM adventurers WHERE charid = ?", charId);
@@ -1309,6 +1810,87 @@ auto isOnline(const uint32 charId) -> bool
 {
     const auto it = gRoster.find(charId);
     return it != gRoster.end() && it->second.online;
+}
+
+void onChat(CCharEntity* PChar, const std::string& message, const Hearing hearing, const std::string& recipient)
+{
+    if (gNetworking == nullptr || gRoster.empty() || PChar->loc.zone == nullptr)
+    {
+        return;
+    }
+
+    const auto lower = [](std::string text) -> std::string
+    {
+        std::ranges::transform(text,
+                               text.begin(),
+                               [](const unsigned char c)
+                               {
+                                   return static_cast<char>(std::tolower(c));
+                               });
+        return text;
+    };
+
+    // One answers: whoever is named, else someone in the party, else the nearest
+    const auto  text      = lower(message);
+    Adventurer* listener  = nullptr;
+    uint32      bestScore = 0;
+    for (auto& [charId, adventurer] : gRoster)
+    {
+        auto* PSession = onlineSession(charId);
+        if (PSession == nullptr)
+        {
+            continue;
+        }
+
+        const auto* PListener = PSession->PChar.get();
+        const auto  name      = lower(PListener->getName());
+        const auto  inParty   = PChar->PParty != nullptr && PListener->PParty == PChar->PParty;
+        const auto  here      = PListener->loc.zone == PChar->loc.zone;
+        const auto  away      = distance(PListener->loc.p, PChar->loc.p);
+        const auto  hears     = (hearing == Hearing::Say && here && away <= kHearingDistance) ||
+                                (hearing == Hearing::Party && inParty) ||
+                                (hearing == Hearing::Tell && name == lower(recipient));
+        if (!hears)
+        {
+            continue;
+        }
+
+        uint32 score = 1;
+        if (here)
+        {
+            score += 100 - std::min(static_cast<uint32>(away), 100U);
+        }
+
+        if (inParty)
+        {
+            score += 1000;
+        }
+
+        if (text.find(name) != std::string::npos)
+        {
+            score += 10000;
+        }
+
+        if (score > bestScore)
+        {
+            listener  = &adventurer;
+            bestScore = score;
+        }
+    }
+
+    const sol::object ears = lua["xi"]["adventurers"]["onHear"];
+    if (listener == nullptr || !listener->mind.valid() || !ears.is<sol::protected_function>())
+    {
+        return;
+    }
+
+    auto*      PListener = onlineSession(listener->charId)->PChar.get();
+    const auto result    = ears.as<sol::protected_function>()(CLuaBaseEntity(PListener), listener->mind, CLuaBaseEntity(PChar), text, hearing == Hearing::Tell);
+    if (!result.valid())
+    {
+        const sol::error err = result;
+        ShowErrorFmt("Adventurer {} could not answer: {}", PListener->getName(), err.what());
+    }
 }
 
 void onZoneTick(CZone* PZone, const timer::time_point tick)
@@ -1337,6 +1919,11 @@ void onZoneTick(CZone* PZone, const timer::time_point tick)
     bool loggedIn = false;
     for (auto& [charId, adventurer] : gRoster)
     {
+        if (!adventurer.online && adventurer.keepPartyUntil && tick >= *adventurer.keepPartyUntil)
+        {
+            deleteSessionRow(adventurer);
+        }
+
         if (!adventurer.online && !(playersIn && adventurer.zoneId == zoneId))
         {
             travelUnseen(adventurer, tick);

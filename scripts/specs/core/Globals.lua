@@ -703,10 +703,21 @@ end
 ---@field leaveParty fun(charId: integer)
 ---@field changeJob fun(charId: integer, job: xi.job)
 ---@field say fun(charId: integer, message: string)
+---@field tell fun(charId: integer, listener: CBaseEntity, message: string)
+---@field talk fun(charId: integer, npc: CBaseEntity)
 ---@field travelToZone fun(charId: integer, zone: xi.zone|0)
----@field findPrey fun(charId: integer, range: number, easiest: xi.mobDifficulty, hardest: xi.mobDifficulty, skipId: integer): CBaseEntity?
+---@field startTrip fun(charId: integer, legs: table[])
+---@field buy fun(charId: integer, item: xi.item): boolean
+---@field sell fun(charId: integer, slot: integer)
+---@field treasure fun(charId: integer): { slot: integer, item: xi.item }[]
+---@field answerTreasure fun(charId: integer, slot: integer, wants: boolean)
+---@field offerTrade fun(charId: integer, player: CBaseEntity, item: xi.item)
+---@field continueTrade fun(charId: integer): 'waiting'|'open'|'closed'
+---@field cancelTrade fun(charId: integer)
+---@field findPrey fun(charId: integer, range: number, easiest: xi.mobDifficulty, hardest: xi.mobDifficulty, skipId: integer, name: string?): CBaseEntity?
 ---@field findAttacker fun(charId: integer, range: number): CBaseEntity?
 ---@field setErrand fun(charId: integer, errand: string)
+---@field mindOf fun(charId: integer): table?
 ---@field isAdventurer fun(charId: integer): boolean
 AdventurerBody = {}
 
@@ -717,4 +728,7 @@ AdventurerBody = {}
 ---@field findHuntingGround fun(from: xi.zone, level: integer): xi.zone|0
 ---@field findMonster fun(from: xi.zone, name: string): xi.zone|0
 ---@field findRoute fun(from: xi.zone, to: xi.zone): xi.zone[]
+---@field exits fun(zone: xi.zone): { exit: integer, to: xi.zone, start: number[], arrival: number[] }[]
+---@field canRide fun(zone: xi.zone): boolean
+---@field equipment fun(item: xi.item): { level: integer, jobs: integer, slots: integer, shield: boolean, skill: xi.skill?, damage: integer?, delay: integer?, twoHanded: boolean? }?
 AdventurerAtlas = {}

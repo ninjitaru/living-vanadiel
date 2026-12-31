@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS `adventurers` (
   -- What it is busy with when nobody needs it
   `errand` varchar(16) NOT NULL DEFAULT '',
   `errand_since` int(10) unsigned NOT NULL DEFAULT '0',
-  `goal_zone` smallint(5) unsigned NOT NULL DEFAULT '0', -- where it is walking to, or 0
+  `trip` text NOT NULL DEFAULT '', -- the rest of its journey, written by adventurers.cpp
   PRIMARY KEY (`charid`),
   CONSTRAINT `fk_adventurers_charid` FOREIGN KEY (`charid`) REFERENCES `chars` (`charid`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;

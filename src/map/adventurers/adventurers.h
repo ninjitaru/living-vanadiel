@@ -87,6 +87,16 @@ auto remove(uint32 charId) -> bool;
 auto isAdventurer(uint32 charId) -> bool;
 auto isOnline(uint32 charId) -> bool;
 
+enum class Hearing : uint8
+{
+    Say,
+    Party,
+    Tell,
+};
+
+// A player said something. recipient is only used by a tell.
+void onChat(CCharEntity* PChar, const std::string& message, Hearing hearing, const std::string& recipient = {});
+
 // Runs at the end of every zone tick
 void onZoneTick(CZone* PZone, timer::time_point tick);
 

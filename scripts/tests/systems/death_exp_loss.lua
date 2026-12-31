@@ -15,6 +15,7 @@ describe('EXP loss on death', function()
 
     before_each(function()
         -- An operator can switch EXP loss off entirely, which would make every assertion below pass for the wrong reason
+        xi.test.world:setSetting('main.REVIVE_IN_PLACE', false)
         xi.test.world:setSetting('map.EXP_RETAIN', 0)
         xi.test.world:setSetting('map.EXP_LOSS_RATE', 1)
         xi.test.world:setSetting('map.EXP_LOSS_LEVEL', 31)

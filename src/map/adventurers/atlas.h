@@ -43,6 +43,11 @@ struct Leg
 // Only outdoor areas and dungeons, never cities
 auto isWild(xi::ZoneId zoneId) -> bool;
 
+auto exitsOf(xi::ZoneId zoneId) -> const std::vector<xi::data::ZoneLineData>&;
+
+// Whether chocobos and mounts are allowed
+auto canRide(xi::ZoneId zoneId) -> bool;
+
 // Whether enough ordinary monsters there suit someone of this level
 auto isHuntingGround(xi::ZoneId zoneId, uint8 level) -> bool;
 

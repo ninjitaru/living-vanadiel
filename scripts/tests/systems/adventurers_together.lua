@@ -129,6 +129,25 @@ describe('Adventurers and a player', function()
         assert(adventurer():checkDistance(player) < 8, string.format('Expected it to follow, but it is %.1f yalms away', adventurer():checkDistance(player)))
     end)
 
+    it('keep up with a running player', function()
+        create()
+        meet()
+        team()
+
+        -- Players run 2 yalms per tick. Behind one, it must go faster than that.
+        local mob = nearestMob()
+        player:setPos(mob:getXPos(), mob:getYPos(), mob:getZPos(), 0)
+        local fastest = 0
+        for _ = 1, 10 do
+            local x = adventurer():getXPos()
+            local z = adventurer():getZPos()
+            tickFor(0.4)
+            fastest = math.max(fastest, math.sqrt((adventurer():getXPos() - x) ^ 2 + (adventurer():getZPos() - z) ^ 2))
+        end
+
+        assert(fastest > 2 and fastest < 3, string.format('Expected it to run, got %.2f yalms per tick', fastest))
+    end)
+
     it('join a fight and help win it', function()
         create()
         meet()

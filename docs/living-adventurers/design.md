@@ -68,11 +68,85 @@ for the player's level. Unlike a player, it does not need a Mog House for this.
 
 It can also find the closest zone with a certain monster, which quests will need.
 
-An adventurer walks to the exit when a player can see it. When nobody can, it moves one zone every
-five minutes, as a database row only.
+### Getting around
 
-It cannot use boats, airships or teleports yet. It also does not know which zones need a key item
-or a mission.
+`scripts/globals/adventurers/travel.lua` plans every trip and always takes the fastest way. It
+compares the time for:
+
+| Way | They need |
+|---|---|
+| Walking | Nothing |
+| Ferry or airship | Gil, and the pass for some |
+| Rented chocobo | Level 20 and gil |
+| Home point | To have been there, and gil |
+| Survival guide | To have been at both, and gil |
+| Outpost | The supply run, and gil |
+| Teleport spell | A white mage of the right level, and the gate crystal |
+| Cavernous maw | To have used it |
+
+They unlock home points, survival guides and gate crystals by visiting a zone. They pay for each trip.
+Warp, Escape, waypoints, runic portals, Unity and Abyssea are only explained, never used.
+
+A chocobo or mount is shown only in zones that allow one. When nobody can see the trip, it is a
+database row that moves on after the time each part takes.
+
+Zone data does not say that a cliff or a locked gate splits a zone. `walks.lua` holds the walking
+distance from each way in to each exit, measured on the navmeshes. Three exits with a key item or a
+one-way drop are listed by hand in `travel.lua`, so other mission locks may still be missing.
+
+They move as fast as a real player: 5 yalms per second, 8 when riding, and a little faster when they
+fall behind you. Cutscenes that start on entering a zone are skipped at once.
+
+## Gear
+
+`scripts/globals/adventurers/gear.lua` gives each item points for what a job needs: strength and
+accuracy for fighters, mind and cure potency for healers, and so on. Weapons also count damage,
+delay and how well the job knows that weapon.
+
+**Best** means the highest points among items that:
+
+- the job can wear at its level
+- come from a known monster, shop or quest that its level can manage.
+
+Items that can only be crafted do not count, because nobody can go and get them. If someone carries
+one and it is better, it is still worn. Loot from battlefields, chests and scripted monsters is not
+in the list either.
+
+What they do with it:
+
+- Every 5 levels, and after changing job, they shop or hunt for upgrades. They give up on an item
+  after 30 minutes and try again two hours later.
+- They check what they carry about every 15 seconds and wear the best of it.
+- They sell what they have outgrown when they visit a shop.
+- Alone they take all loot. In your party they leave anything that suits you.
+
+Quests are only suggested to you. They do not do quests for gear yet.
+
+## Talking
+
+They understand keywords in say, party chat and tells. One of them answers: the one you name, then
+one in your party, then the closest within 20 yalms.
+
+| You say | They do |
+|---|---|
+| "how do I get to Kazham?" | Explain your fastest way, and a faster one you could unlock |
+| "where can I get a scale mail?" | Say who sells or drops it, or which quest gives it |
+| "what gear should I upgrade?" | Name your three biggest upgrades |
+| "how do airships work?" | Explain that way to travel |
+| "farm" | Suggest a monster to hunt together |
+| "yes", "no", "stop" | Answer an offer, or end a plan |
+
+In your party they also start by themselves, at most every 90 seconds and once per item:
+
+- **A gift.** Something tradable they do not wear and that is better than yours. It comes through the
+  normal trade window. They keep what they are wearing.
+- **A tip.** Something they wear that would suit you, with how to get it.
+- **Farming.** An offer to hunt the monster that drops it. They follow you there, find the monster
+  and lead the way.
+
+If a zone is more than 3 zones away, they offer a shortcut. It puts you and the adventurers in your
+party in the zone next to it, right at the zone line. It does not go to places that need a key item
+you lack.
 
 ## Together and apart
 
@@ -81,15 +155,19 @@ or a mission.
 | In your party | Follows, joins your fights, heals, rests |
 | You are idle for 3 to 6 minutes | Says goodbye, leaves the party, does its own errand |
 | You are in another zone for 30 seconds | The same |
-| On its own | Hunts or explores, and chooses again every 10 minutes |
+| You agreed to travel or farm together | Follows you to other zones for up to an hour |
+| On its own | Gets better gear, hunts or explores, and chooses again every 10 minutes |
 
 All of this is fixed rules. It uses no AI model and no tokens.
 
 ## Revive in place
 
-With `REVIVE_IN_PLACE` on, the dead get up where they fell with full HP and MP, and lose no EXP. This
+This fork has `REVIVE_IN_PLACE` on by default. The dead get up where they fell with full HP and MP, and lose no EXP. This
 applies to players and adventurers. The first wait is 10 seconds, and each further death in a row
 adds 10, up to 2 minutes. After 10 minutes alive the count starts again.
+
+An instance normally fails three minutes after everyone in it dies. With this on, that no longer
+happens, because everyone gets up first.
 
 ## Creating a pretend player
 

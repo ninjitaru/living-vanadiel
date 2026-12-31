@@ -396,8 +396,18 @@ auto CPathFind::StepTo(const position_t& pos, bool run) -> void
     StepToInternal(pos, run, distanceFromPoint_);
 }
 
+auto CPathFind::SetPace(const float yalmsPerSecond) -> void
+{
+    pace_ = yalmsPerSecond;
+}
+
 auto CPathFind::StepBudget() const -> float
 {
+    if (pace_ > 0.0f)
+    {
+        return pace_ * std::chrono::duration<float>(kLogicUpdateInterval).count();
+    }
+
     // Worms underground get a synthetic speed (their normal speed is 0).
     const float speed = [&]() -> float
     {

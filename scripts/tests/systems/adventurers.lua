@@ -58,6 +58,11 @@ describe('Adventurers', function()
     end)
 
     it('walk about and stay near where they started', function()
+        -- Nothing else to do for now
+        local mind = AdventurerBody.mindOf(adventurerId)
+        mind.errand     = 'explore'
+        mind.nextErrand = mind.now + 1000
+
         local farthest = 0
         for _ = 1, 60 do
             tickFor(1)
@@ -66,6 +71,18 @@ describe('Adventurers', function()
 
         assert(farthest > 1, string.format('Expected the adventurer to walk, got %.2f yalms', farthest))
         assert(farthest < 60, string.format('Expected the adventurer to stay near, got %.2f yalms', farthest))
+    end)
+
+    it('skip cutscenes and carry on', function()
+        adventurer():startEvent(1)
+        assert(adventurer():isInEvent(), 'Expected a cutscene')
+        tickFor(3)
+        assert(not adventurer():isInEvent(), 'Expected the cutscene to be over')
+
+        local mind = AdventurerBody.mindOf(adventurerId)
+        local now  = mind.now
+        tickFor(3)
+        assert(mind.now > now, 'Expected it to think again')
     end)
 
     it('are shown to nearby players', function()

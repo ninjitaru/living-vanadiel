@@ -25,6 +25,7 @@
 #include "common/types/fn.h"
 #include "data/datasets/zones/mobs/dataset.h"
 #include "data/enums/mob_type.h"
+#include "data/enums/zone_misc.h"
 #include "data/enums/zone_type.h"
 #include "data/loader.h"
 
@@ -149,6 +150,16 @@ auto isWild(const xi::ZoneId zoneId) -> bool
 
     return (hasType(xi::ZoneType::Outdoors) || hasType(xi::ZoneType::Dungeon)) &&
            !hasType(xi::ZoneType::City) && !hasType(xi::ZoneType::Instanced) && !hasType(xi::ZoneType::Dynamis);
+}
+
+auto exitsOf(const xi::ZoneId zoneId) -> const std::vector<xi::data::ZoneLineData>&
+{
+    return settingsOf(zoneId).ZoneLines;
+}
+
+auto canRide(const xi::ZoneId zoneId) -> bool
+{
+    return (settingsOf(zoneId).Misc & xi::ZoneMisc::Mount) != xi::ZoneMisc::None;
 }
 
 auto isHuntingGround(const xi::ZoneId zoneId, const uint8 level) -> bool
