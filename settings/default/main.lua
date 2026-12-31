@@ -330,6 +330,10 @@ xi.settings.main =
     DISABLE_INACTIVITY_WATCHDOG = false, -- true/false. If this is enabled, the watchdog which detects if the main loop isn't being ticked will no longer be able to kill the process.
     INACTIVITY_WATCHDOG_PERIOD  = 2000,  -- Time in milliseconds which the inactivity watchdog will wait between ticks of the main loop before potentially killing the target process.
 
+    -- LIVING ADVENTURERS (docs/living-adventurers/design.md)
+    ENABLE_ADVENTURERS      = false, -- true/false. Adventurers log in when a player enters their zone.
+    ADVENTURER_LOGOUT_DELAY = 180,   -- Seconds adventurers stay in a zone after its last player leaves.
+
     -- DEBUG
     GENERATE_CORE_DUMP = false, -- true/false. Generate core dumps/minidumps on crash.
 }

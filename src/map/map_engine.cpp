@@ -32,6 +32,7 @@
 #include "common/version.h"
 
 #include "ability.h"
+#include "adventurers/adventurers.h"
 #include "daily_system.h"
 #include "grades.h"
 #include "ipc_client.h"
@@ -90,6 +91,7 @@ MapEngine::MapEngine(Application& application, MapConfig& config)
 
 MapEngine::~MapEngine()
 {
+    adventurers::shutdown();
     networking_->sessions().shutdown();
     itemutils::FreeItemList();
     battleutils::FreeWeaponSkillsList();
@@ -268,6 +270,8 @@ auto MapEngine::init() -> Task<void>
     uint32 currentTimestamp = earth_time::timestamp();
     db::preparedStmt("DELETE FROM char_vars WHERE expiry > 0 AND expiry <= ?", currentTimestamp);
     db::preparedStmt("DELETE FROM server_variables WHERE expiry > 0 AND expiry <= ?", currentTimestamp);
+
+    adventurers::init(networking());
 
     moduleutils::OnInit();
 

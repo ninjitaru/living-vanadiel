@@ -662,3 +662,21 @@ end
 ---@return number
 function math.randomFloat(lower, upper)
 end
+
+-- Saves a new adventurer and returns its character id, or 0 if it could not be created.
+---@param params { name: string, zone: xi.zone, race: xi.race?, face: integer?, size: integer?, job: xi.job?, nation: xi.nation?, x: number?, y: number?, z: number?, rotation: integer? }
+---@return integer
+function CreateAdventurer(params)
+end
+
+-- Logs an adventurer out and deletes its account and character.
+---@param charId integer
+---@return boolean
+function DeleteAdventurer(charId)
+end
+
+---@nodiscard
+---@param charId integer
+---@return boolean
+function IsAdventurerOnline(charId)
+end

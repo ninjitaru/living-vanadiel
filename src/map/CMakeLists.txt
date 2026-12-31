@@ -5,6 +5,8 @@ set(APP_SOURCES
 set(MAP_CORE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/ability.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/ability.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/adventurers/adventurers.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/adventurers/adventurers.h
     ${CMAKE_CURRENT_SOURCE_DIR}/alliance.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/alliance.h
     ${CMAKE_CURRENT_SOURCE_DIR}/aman.cpp

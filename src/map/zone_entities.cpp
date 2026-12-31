@@ -43,6 +43,7 @@
 #include <algorithm>
 #include <tuple>
 
+#include "adventurers/adventurers.h"
 #include "ai/ai_container.h"
 #include "ai/controllers/mob_controller.h"
 
@@ -2280,6 +2281,8 @@ auto CZoneEntities::ZoneServer(timer::time_point tick) -> Task<void>
     //
 
     moduleutils::OnZoneTick(m_zone);
+
+    adventurers::onZoneTick(m_zone, tick);
 
     //
     // Clear intermediate containers
