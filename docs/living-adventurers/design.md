@@ -1,6 +1,6 @@
 # Living adventurers
 
-Status: design only. Nothing here is built yet.
+Status: partly built. [next-steps.md](next-steps.md) lists what works today.
 
 This fork is a personal study project. The goal is a world that feels alive for one person: other
 adventurers walk around your zone, follow their own goals, join your party, do quests with you,
@@ -37,6 +37,60 @@ An adventurer is always in one of three states:
 | Nearby | Shares a zone with a player | Walking, hunting, talking |
 | Party | In your party | Following, fighting, helping with quests |
 
+## Personality and jobs
+
+Both are chosen when an adventurer is created, and then kept:
+
+- **Five traits from 0 to 100:** courage, kindness, curiosity, patience and sociability.
+- **A race**, and a favourite and a second job. Kind ones lean to healing, brave ones to fighting,
+  curious ones to magic.
+
+| Trait | What it changes |
+|---|---|
+| Courage | Hunts more often, accepts harder monsters, rests less |
+| Kindness | Cures others sooner |
+| Curiosity | Explores more often |
+| Patience | Waits up to twice as long for an idle player |
+| Sociability | Friendlier lines |
+
+Each job has its own level and progresses through normal EXP. An adventurer changes job when that
+helps, for example to heal a party without a healer. It keeps its job if the other one is too low
+for the player's level. Unlike a player, it does not need a Mog House for this.
+
+## Knowing the world
+
+`src/map/adventurers/atlas.cpp` answers three questions from the zone data files:
+
+- **Where do monsters live?** Only outdoor areas and dungeons count, never cities.
+- **Where should I hunt?** The closest zone on foot with at least 15 ordinary monsters from three
+  levels below to one level above its own.
+- **How do I get there?** The exits to take, zone by zone.
+
+It can also find the closest zone with a certain monster, which quests will need.
+
+An adventurer walks to the exit when a player can see it. When nobody can, it moves one zone every
+five minutes, as a database row only.
+
+It cannot use boats, airships or teleports yet. It also does not know which zones need a key item
+or a mission.
+
+## Together and apart
+
+| Situation | What it does |
+|---|---|
+| In your party | Follows, joins your fights, heals, rests |
+| You are idle for 3 to 6 minutes | Says goodbye, leaves the party, does its own errand |
+| You are in another zone for 30 seconds | The same |
+| On its own | Hunts or explores, and chooses again every 10 minutes |
+
+All of this is fixed rules. It uses no AI model and no tokens.
+
+## Revive in place
+
+With `REVIVE_IN_PLACE` on, the dead get up where they fell with full HP and MP, and lose no EXP. This
+applies to players and adventurers. The first wait is 10 seconds, and each further death in a row
+adds 10, up to 2 minutes. After 10 minutes alive the count starts again.
+
 ## Creating a pretend player
 
 The test runner already does this, so it is the first code to study:
@@ -63,6 +117,8 @@ The live server adds problems the tests do not have:
 - **Core code, not a module.** C++ modules are only built into `xi_map`, not `xi_test`, so they
   cannot be tested without the game. They also have no route to the sessions. The C++ code is in
   `src/map/adventurers/`, with three small calls from the core: start, stop and zone tick.
+- **Stopping the server.** `~Application` stops the logging before the characters are cleared out,
+  which crashed when one was online. `MapApplication` now clears them out first.
 
 ## Main parts
 

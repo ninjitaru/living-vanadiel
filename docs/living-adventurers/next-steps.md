@@ -8,10 +8,15 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Choose the approach: real characters with a pretend connection
 - [x] Create this fork and the `living-adventurers` branch
 - [x] Build and test milestone 1 on the Mac, without the game (part 2)
+- [x] Fight together, go on own errands, travel between zones (part 3)
+- [x] Revive in place
 - [ ] Set up the gaming PC (part 1)
-- [ ] Check milestone 1 in the real game on the PC
+- [ ] Check it in the real game on the PC
+- [ ] One simple quest together
+- [ ] Catching up on time away, and remembering the player
+- [ ] Find the best number of adventurers, and count AI calls before connecting any
 
-Milestone 1 is written and works without the game. Nobody has seen it in the real game yet. The
+All of this works without the game. Nobody has seen it in the real game yet. The
 Windows setup steps come from the LandSandBoat guides and have not been tried on the PC.
 
 ## Part 1: set up the gaming PC
@@ -92,7 +97,7 @@ into `xi_test`.
 - `pathfind: a roam leg never crosses out of its region` failed once in about 20 runs. It uses random
   positions and none of our code. If it fails, run it again.
 - `tools/headlessxi` cannot enter a zone as it is. Its login packet lacks a checksum the server
-  needs.
+  needs, and it says hello only once, sometimes before the server is ready.
 
 ### Try it in the game
 
@@ -111,6 +116,31 @@ Milestone 1 is finished when:
 - [ ] It stays connected for one hour
 - [ ] It leaves cleanly, and can come back
 - [x] The standard tests still pass
+
+## Part 3: together and apart
+
+What an adventurer does is decided in `scripts/globals/adventurers.lua`, about once a second. The
+server picks up changes to that file without a restart. See [design.md](design.md) for the rules.
+
+| Tests in `scripts/tests/systems/` | What they check |
+|---|---|
+| `adventurers_together.lua` (13) | Personality, following, fighting, levels, jobs, leaving, death |
+| `adventurers_travel.lua` (6) | Where monsters are, routes, leaving a city to hunt, travelling unseen |
+| `revive_in_place.lua` (7) | Waiting times, full HP and MP, no EXP loss, adventurers too |
+
+### Try it in the game
+
+- [ ] Set `REVIVE_IN_PLACE = true` as well in `settings/main.lua`
+- [ ] Create one in a city with `!addadventurer Somename` and wait. It should leave to hunt
+- [ ] Invite one in the wild and fight. It should join in and level up
+- [ ] Stop playing for a few minutes. It should say goodbye and leave
+- [ ] Die twice. You should wait 10 seconds, then 20
+
+### Not done yet
+
+- Better gear than the starting set
+- Boats, airships and teleports, and zones that need a key item
+- Moving on while no player is online at all
 
 ## Testing without the game
 
