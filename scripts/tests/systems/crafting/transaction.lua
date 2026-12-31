@@ -7,6 +7,8 @@ describe('SynthTransaction', function()
     local resultItem = xi.item.PIECE_OF_ARROWWOOD_LUMBER
 
     before_each(function()
+        xi.test.world:setSetting('map.CRAFT_RETURN_MATERIALS', false)
+        xi.test.world:setSetting('map.CRAFT_CRITICAL_CHANCE', 0)
         player = xi.test.world:spawnPlayer(
             {
                 zone = xi.zone.SOUTHERN_SAN_DORIA,

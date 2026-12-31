@@ -21,6 +21,7 @@
 
 #include "synthutils.h"
 
+#include "adventurers/adventurers.h"
 #include "charutils.h"
 #include "common/earth_time.h"
 #include "common/logging.h"
@@ -521,6 +522,22 @@ auto calculateSynthResult(CCharEntity* PChar) -> SynthesisOutcome
     double successRate     = 0.0;
     bool   canHQ           = true;
 
+    // Adventurers succeed at least 95 times in 100, however many crafts a recipe needs
+    double lowestRate = 0.0;
+    if (adventurers::isAdventurer(PChar->id))
+    {
+        uint8 crafts = 0;
+        for (uint8 index = 0; index < 8; ++index)
+        {
+            if (PChar->craftState().skillRequired(index) > 0)
+            {
+                ++crafts;
+            }
+        }
+
+        lowestRate = 100.0 - 5.0 / std::max<uint8>(crafts, 1);
+    }
+
     //------------------------------
     // Section 2: Break handling
     //------------------------------
@@ -582,7 +599,7 @@ auto calculateSynthResult(CCharEntity* PChar) -> SynthesisOutcome
         // Clamp success rate to 99%
         // https://www.bluegartr.com/threads/120352-CraftyMath
         // http://www.ffxiah.com/item/5781/kitron-macaron
-        successRate = std::min(successRate, 99.0);
+        successRate = std::max(std::min(successRate, 99.0), lowestRate);
 
         if (xirand::GetRandomNumber(0.0, 100.0) > successRate) // Synthesis broke. This is not a mistake, the break check HAS to be done per craft skill involved.
         {
@@ -818,9 +835,33 @@ auto materialLossRate(const uint16 itemId) -> uint8
     return entry->second;
 }
 
+// Used in: handleMaterialLoss, doSynthCriticalFail
+auto returnMaterials(CCharEntity* PChar) -> bool
+{
+    if (!settings::get<bool>("map.CRAFT_RETURN_MATERIALS"))
+    {
+        return false;
+    }
+
+    for (uint8 idx = 0; idx < SynthMaxIngredients; ++idx)
+    {
+        if (PChar->craftState().ingredientItemId(idx) != 0)
+        {
+            PChar->activeTransaction<SynthTransaction>()->markSaved(idx);
+        }
+    }
+
+    return true;
+}
+
 // Used in: LOCAL handleSynthFail
 void handleMaterialLoss(CCharEntity* PChar)
 {
+    if (returnMaterials(PChar))
+    {
+        return;
+    }
+
     auto& craftState       = PChar->craftState();
     auto& synthTransaction = *PChar->activeTransaction<SynthTransaction>();
 
@@ -869,6 +910,13 @@ void handleSynthSuccess(CCharEntity* PChar)
     const auto& result           = craftState.resultTier(craftState.result());
 
     synthTransaction.setResultDelivery(result);
+
+    // Taking things apart and putting them together again must not make more of them
+    if (craftState.craftMode() == CRAFT_SYNTHESIS &&
+        xirand::GetRandomNumber(0.0, 100.0) < settings::get<double>("map.CRAFT_CRITICAL_CHANCE"))
+    {
+        synthTransaction.setCritical();
+    }
 
     // Use appropiate message (Regular or desynthesis)
     const auto message = craftState.craftMode() == CRAFT_DESYNTHESIS ? SynthesisResult::SuccessDesynth : SynthesisResult::Success;
@@ -1268,10 +1316,11 @@ void doSynthCriticalFail(CCharEntity* PChar)
         return;
     }
 
-    auto& craftState = PChar->craftState();
+    auto&      craftState = PChar->craftState();
+    const bool returned   = returnMaterials(PChar);
     for (uint8 idx = 0; idx < SynthMaxIngredients; ++idx)
     {
-        if (craftState.ingredientItemId(idx) != 0)
+        if (!returned && craftState.ingredientItemId(idx) != 0)
         {
             craftState.markBroken(idx);
         }

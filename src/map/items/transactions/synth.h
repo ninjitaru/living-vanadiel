@@ -71,6 +71,9 @@ public:
 
     void setResultDelivery(CCraftState::Result result);
 
+    // more of what stacks or is used up, a bonus on equipment. nothing for the rest
+    void setCritical();
+
     // the inventory shows one less free slot until the result is delivered
     auto heldSlots(xi::Container location) const -> uint8 override;
 
@@ -82,10 +85,12 @@ protected:
 
 private:
     auto claimAndLock(CItem* item) -> ItemId;
+    void deliverCritical(CItem* item, uint8 quantity);
 
     CCharEntity*               player_{};
     std::array<Slot, MaxSlots> slots_{}; // [0] crystal, [1..8] ingredients
 
     Maybe<CCraftState::Result> pendingResult_;
+    bool                       critical_{ false };
     bool                       delivering_{ false };
 };

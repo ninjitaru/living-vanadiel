@@ -9,6 +9,7 @@ describe('Material loss', function()
     local mantle     = xi.item.BEHEMOTH_MANTLE
 
     before_each(function()
+        xi.test.world:setSetting('map.CRAFT_RETURN_MATERIALS', false)
         player = xi.test.world:spawnPlayer({ zone = xi.zone.SOUTHERN_SAN_DORIA })
 
         -- 11 levels under the recipe puts the break check at 0% success.

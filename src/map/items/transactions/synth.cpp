@@ -22,19 +22,92 @@
 #include "synth.h"
 
 #include "common/logging.h"
+#include "common/xirand.h"
 
 #include "data/enums/item_flag.h"
+#include "data/enums/mod.h"
 #include "entities/char_entity.h"
+#include "enums/chat_message_type.h"
 #include "enums/item_lockflg.h"
 #include "item_container.h"
 #include "items/item.h"
+#include "items/item_equipment.h"
+#include "packets/s2c/0x017_chat_std.h"
 #include "packets/s2c/0x01d_item_same.h"
 #include "packets/s2c/0x01f_item_list.h"
 #include "packets/s2c/0x020_item_attr.h"
 #include "utils/charutils.h"
 
+#include <algorithm>
+#include <array>
+#include <string_view>
+#include <vector>
+
 namespace
 {
+
+// A bonus that the client knows how to show. The id comes from augments.sql, where the stored value 0 means one step.
+struct Bonus
+{
+    uint16           augment{};
+    xi::Mod          mod{};
+    uint8            step{}; // how much more than the smallest bonus
+    bool             weapon{};
+    bool             armor{};
+    std::string_view name;
+};
+
+constexpr std::array bonuses = {
+    Bonus{ 1, xi::Mod::HP, 5, false, true, "HP" },
+    Bonus{ 9, xi::Mod::MP, 5, false, false, "MP" },
+    Bonus{ 23, xi::Mod::ACC, 2, true, false, "Accuracy" },
+    Bonus{ 25, xi::Mod::ATT, 2, true, false, "Attack" },
+    Bonus{ 27, xi::Mod::RACC, 2, false, false, "Ranged Accuracy" },
+    Bonus{ 29, xi::Mod::RATT, 2, false, false, "Ranged Attack" },
+    Bonus{ 31, xi::Mod::EVA, 2, false, true, "Evasion" },
+    Bonus{ 33, xi::Mod::DEF, 2, false, true, "DEF" },
+    Bonus{ 35, xi::Mod::MACC, 1, false, false, "Magic Accuracy" },
+    Bonus{ 512, xi::Mod::STR, 1, true, true, "STR" },
+    Bonus{ 513, xi::Mod::DEX, 1, true, true, "DEX" },
+    Bonus{ 514, xi::Mod::VIT, 1, false, true, "VIT" },
+    Bonus{ 515, xi::Mod::AGI, 1, false, true, "AGI" },
+    Bonus{ 516, xi::Mod::INT, 1, false, true, "INT" },
+    Bonus{ 517, xi::Mod::MND, 1, false, true, "MND" },
+    Bonus{ 518, xi::Mod::CHR, 1, false, true, "CHR" },
+};
+
+// More of something the piece already gives, or else something that suits its kind
+auto pickBonus(const CItemEquipment* PItem) -> const Bonus&
+{
+    std::vector<const Bonus*> fitting;
+    for (const auto& bonus : bonuses)
+    {
+        const bool given = std::ranges::any_of(PItem->modList,
+                                               [&bonus](const CModifier& modifier)
+                                               {
+                                                   // every armor has DEF, so that says nothing about it
+                                                   return modifier.getModID() == bonus.mod && modifier.getModAmount() > 0 && bonus.mod != xi::Mod::DEF;
+                                               });
+        if (given)
+        {
+            fitting.push_back(&bonus);
+        }
+    }
+
+    if (fitting.empty())
+    {
+        const bool isWeapon = PItem->isType(ITEM_WEAPON);
+        for (const auto& bonus : bonuses)
+        {
+            if ((isWeapon && bonus.weapon) || (!isWeapon && bonus.armor))
+            {
+                fitting.push_back(&bonus);
+            }
+        }
+    }
+
+    return *xirand::GetRandomElement(fitting);
+}
 
 // unlocks the ingredients that are still claimed
 void unlockAll(CCharEntity* PChar, const std::vector<ItemId>& claims)
@@ -182,6 +255,11 @@ void SynthTransaction::setResultDelivery(const CCraftState::Result result)
     pendingResult_ = result;
 }
 
+void SynthTransaction::setCritical()
+{
+    critical_ = true;
+}
+
 auto SynthTransaction::heldSlots(const xi::Container location) const -> uint8
 {
     if (location != xi::Container::Inventory || this->delivering_)
@@ -242,6 +320,12 @@ auto SynthTransaction::doCommit() -> bool
                                  this->player_->id,
                                  *resultSlot);
             }
+
+            if (PItem && this->critical_)
+            {
+                this->deliverCritical(PItem, result.qty);
+            }
+
             this->player_->pushPacket<GP_SERV_COMMAND_ITEM_ATTR>(PItem, xi::Container::Inventory, *resultSlot);
         }
 
@@ -249,6 +333,43 @@ auto SynthTransaction::doCommit() -> bool
     }
 
     return true;
+}
+
+void SynthTransaction::deliverCritical(CItem* item, const uint8 quantity)
+{
+    const auto tell = [this](const std::string& message)
+    {
+        this->player_->pushPacket<GP_SERV_COMMAND_CHAT_STD>(this->player_, CHAT_MESSAGE_TYPE::MESSAGE_SYSTEM_3, message);
+    };
+
+    if (item->getStackSize() > 1 || !item->isType(ITEM_EQUIPMENT))
+    {
+        const bool usedUp = item->getStackSize() > 1 || item->isType(ITEM_USABLE);
+        if (usedUp && !item->hasFlag(xi::ItemFlag::Rare) && this->give(this->player_, xi::Container::Inventory, item->getID(), quantity))
+        {
+            tell(fmt::format("Critical success! You made {} extra.", quantity));
+        }
+
+        return;
+    }
+
+    // charges and augments are stored in the same place
+    auto* PEquipment = dynamic_cast<CItemEquipment*>(item);
+    if (!PEquipment || PEquipment->isSubType(ITEM_CHARGED) || PEquipment->isSubType(ITEM_AUGMENTED))
+    {
+        return;
+    }
+
+    const auto& bonus  = pickBonus(PEquipment);
+    const uint8 amount = static_cast<uint8>((1 + PEquipment->getReqLvl() / 25) * bonus.step);
+
+    PEquipment->setAugment(0, bonus.augment, amount - 1);
+    db::preparedStmt("UPDATE char_inventory SET extra = ? WHERE charid = ? AND location = 0 AND slot = ? LIMIT 1",
+                     PEquipment->m_extra,
+                     this->player_->id,
+                     PEquipment->getSlotID());
+
+    tell(fmt::format("Critical success! It has a bonus: {}+{}.", bonus.name, amount));
 }
 
 // Synth rollbacks LOSE EVERYTHING on purpose: the ingredients are spent the moment the synth starts, so disconnecting mid-craft must not hand them back

@@ -3,6 +3,7 @@ describe('HQ', function()
     local player
 
     before_each(function()
+        xi.test.world:setSetting('map.CRAFT_CRITICAL_CHANCE', 0)
         player = xi.test.world:spawnPlayer(
             {
                 zone  = xi.zone.SOUTHERN_SAN_DORIA,
