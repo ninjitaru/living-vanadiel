@@ -106,6 +106,10 @@ global_objects=(
     GetFirstID
     GetTableOfIDs
 
+    CreateAdventurer
+    DeleteAdventurer
+    IsAdventurerOnline
+
     LoadExpDifficultyCurves
     ReloadSynthRecipes
 
