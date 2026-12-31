@@ -1,4 +1,7 @@
 describe('Adventurers and their gear', function()
+    local function nothing()
+    end
+
     ---@type CClientEntityPair
     local player
     local adventurerId
@@ -62,6 +65,11 @@ describe('Adventurers and their gear', function()
 
     after_each(function()
         DeleteAdventurer(adventurerId)
+
+        -- Mistakes in a script only show up in the log
+        for _, line in pairs(xi.test.world:getLogs()) do
+            assert(not string.find(line, 'could not think') and not string.find(line, 'could not answer'), line)
+        end
     end)
 
     it('wear the best they carry', function()
@@ -103,9 +111,10 @@ describe('Adventurers and their gear', function()
         meet({ zone = xi.zone.SOUTHERN_SAN_DORIA, x = -100, y = -2, z = -45, level = 10 })
         adventurer():setGil(20000)
         local mind = AdventurerBody.mindOf(adventurerId)
-        local wish = gear.chooseErrand(adventurer(), {}, mind.now)
+        local wish = gear.chooseErrand(adventurer(), {}, mind.now, nothing)
         assert(wish and wish.way.kind == 'shop', 'Expected it to know a shop')
-        assert(wish.way.zone == xi.zone.SOUTHERN_SAN_DORIA, string.format('Expected a shop nearby, got %s', travel.zoneName(wish.way.zone)))
+        local nearby = set{ xi.zone.SOUTHERN_SAN_DORIA, xi.zone.NORTHERN_SAN_DORIA, xi.zone.PORT_SAN_DORIA }
+        assert(nearby[wish.way.zone], string.format('Expected a shop nearby, got %s', travel.zoneName(wish.way.zone)))
 
         -- It may have set off to hunt before it had any gil
         AdventurerBody.travelToZone(adventurerId, 0)
@@ -115,6 +124,11 @@ describe('Adventurers and their gear', function()
         -- It may leave for the next shop right after
         local gil
         expectWithin(300, string.format('Expected it to buy and wear %s', gear.itemName(wish.item)), function()
+            local zone = AdventurerBody.whereIs(adventurerId)
+            if zone ~= player:getZoneID() then
+                player:gotoZone(zone)
+            end
+
             local entity = GetPlayerByID(adventurerId)
             if entity and entity:getEquipID(wish.slot) == wish.item then
                 gil = entity:getGil()

@@ -27,6 +27,7 @@
 #include "ai/helpers/pathfind.h"
 #include "ai/states/magic_state.h"
 #include "common/database.h"
+#include "common/earth_time.h"
 #include "common/ipp.h"
 #include "common/logging.h"
 #include "common/lua.h"
@@ -41,6 +42,7 @@
 #include "enums/party_kind.h"
 #include "items.h"
 #include "items/item_weapon.h"
+#include "items/transactions/item_claim.h"
 #include "items/transactions/player_trade.h"
 #include "lua/lua_base_entity.h"
 #include "map_networking.h"
@@ -52,6 +54,7 @@
 #include "packets/c2s/0x032_trade_req.h"
 #include "packets/c2s/0x033_trade_res.h"
 #include "packets/c2s/0x034_trade_list.h"
+#include "packets/c2s/0x036_item_transfer.h"
 #include "packets/c2s/0x041_trophy_entry.h"
 #include "packets/c2s/0x042_trophy_absence.h"
 #include "packets/c2s/0x05b_eventend.h"
@@ -61,6 +64,8 @@
 #include "packets/c2s/0x083_shop_buy.h"
 #include "packets/c2s/0x084_shop_sell_req.h"
 #include "packets/c2s/0x085_shop_sell_set.h"
+#include "packets/c2s/0x096_combine_ask.h"
+#include "packets/c2s/0x0aa_guild_buy.h"
 #include "packets/c2s/0x0e8_camp.h"
 #include "packets/c2s/0x100_myroom_job.h"
 #include "packets/s2c/0x017_chat_std.h"
@@ -70,6 +75,7 @@
 #include "treasure_pool.h"
 #include "utils/charutils.h"
 #include "utils/itemutils.h"
+#include "utils/zoneutils.h"
 #include "zone.h"
 
 #include <algorithm>
@@ -110,6 +116,14 @@ constexpr float kMovedDistance    = 0.5f;
 constexpr float kArrivedDistance  = 5.0f;
 constexpr float kHearingDistance  = 20.0f;
 
+// Life while nobody is watching. They play about three hours a day, like many people do.
+constexpr auto   kMinStay          = 15min; // before going somewhere else
+constexpr auto   kMaxStay          = 60min;
+constexpr double kHoursPerLevel    = 4.0;
+constexpr double kHoursMoreByLevel = 0.4; // for each level they have
+constexpr uint8  kHighestLevel     = 75;
+constexpr uint8  kFriendGap        = 2; // Levels a friend gets ahead of its player at most while they are apart
+
 // The jobs a new character can pick
 constexpr uint8 kFirstJob = 1;
 constexpr uint8 kLastJob  = 6;
@@ -141,11 +155,32 @@ struct Follow
     float  distance{ 0.0f };
 };
 
+// What it remembers of a player
+struct Bond
+{
+    bool   isFriend{ false };
+    uint32 met{ 0 };   // times they met again after a while
+    uint32 trust{ 0 }; // grows with everything they do together
+    uint32 lastSeen{ 0 };
+};
+
 struct Adventurer
 {
-    uint32     charId{};
-    uint32     accountId{};
-    xi::ZoneId zoneId{};
+    uint32      charId{};
+    uint32      accountId{};
+    std::string name;
+    xi::ZoneId  zoneId{};
+    xi::ZoneId  homeZone{}; // Unknown for those who live anywhere
+    uint8       level{ 1 }; // when it was last online
+    uint32      lastSeen{ 0 };
+
+    std::map<uint32, Bond> bonds;
+
+    // While nobody is around
+    Maybe<timer::time_point> nextPlanAt;
+
+    // A friend called. It joins the party as soon as it is there.
+    uint32 calledBy{ 0 };
 
     adventurers::Personality personality;
     std::string              errand;
@@ -172,9 +207,12 @@ struct Adventurer
     Companion                  companion;
     position_t                 travelPos{};
     timer::time_point          travelProgress{};
-    sol::table                 mind;  // Kept by scripts/globals/adventurers.lua
-    sol::table                 notes; // The same, but it survives a change of zone
+    sol::table                 mind;             // Kept by scripts/globals/adventurers.lua
+    sol::table                 notes;            // The same, but it survives a change of zone
+    uint32                     eventOption{ 0 }; // What it picks in the next conversation
     uint16                     tradeItem{ 0 };
+    uint32                     tradeCount{ 1 };
+    timer::time_point          standStillUntil{}; // While someone talks to it
     bool                       tradePlaced{ false };
 };
 
@@ -190,6 +228,7 @@ MapNetworking*                          gNetworking = nullptr;
 std::map<uint32, Adventurer>            gRoster;
 std::map<xi::ZoneId, timer::time_point> gLastPlayerSeen;
 Cost                                    gCost;
+bool                                    gPopulate = false;
 
 auto sessionAddress(const uint32 charId) -> IPP
 {
@@ -256,7 +295,9 @@ void closeSession(Adventurer& adventurer)
 auto newMind(const Adventurer& adventurer) -> sol::table
 {
     const auto& personality = adventurer.personality;
-    return lua.create_table_with("courage", personality.courage, "kindness", personality.kindness, "curiosity", personality.curiosity, "patience", personality.patience, "sociability", personality.sociability, "favouriteJob", personality.favouriteJob, "secondJob", personality.secondJob, "errand", adventurer.errand, "errandSince", adventurer.errandSince);
+    auto        mind        = lua.create_table_with("courage", personality.courage, "kindness", personality.kindness, "curiosity", personality.curiosity, "patience", personality.patience, "sociability", personality.sociability, "favouriteJob", personality.favouriteJob, "secondJob", personality.secondJob, "errand", adventurer.errand, "errandSince", adventurer.errandSince);
+    mind["home"]            = adventurer.homeZone;
+    return mind;
 }
 
 void setZone(Adventurer& adventurer, const xi::ZoneId zoneId, const position_t& pos)
@@ -395,6 +436,94 @@ void travelUnseen(Adventurer& adventurer, const timer::time_point tick)
     }
 }
 
+auto countIn(const xi::ZoneId zoneId, const bool onlineOnly) -> uint32
+{
+    return static_cast<uint32>(std::ranges::count_if(gRoster,
+                                                     [&](const auto& entry)
+                                                     {
+                                                         return entry.second.zoneId == zoneId && (entry.second.online || !onlineOnly);
+                                                     }));
+}
+
+auto hasRoom(const xi::ZoneId zoneId, const bool onlineOnly) -> bool
+{
+    return countIn(zoneId, onlineOnly) < settings::get<uint32>("main.ADVENTURERS_PER_ZONE");
+}
+
+// The level it reached by now, as if it had played on
+auto levelNow(const Adventurer& adventurer) -> uint8
+{
+    auto hours = adventurer.lastSeen == 0 ? 0.0 : (earth_time::timestamp() - adventurer.lastSeen) / 3600.0;
+    auto level = adventurer.level;
+    while (level < kHighestLevel)
+    {
+        hours -= kHoursPerLevel + kHoursMoreByLevel * level;
+        if (hours < 0)
+        {
+            break;
+        }
+
+        ++level;
+    }
+
+    return level;
+}
+
+// Picks somewhere else to be while nobody is watching. The special ones stay home until a player has met them.
+void planUnseen(Adventurer& adventurer, const timer::time_point tick)
+{
+    const auto minutes = [](const auto low, const auto high)
+    {
+        return std::chrono::minutes(xirand::GetRandomNumber(std::chrono::minutes(low).count(), std::chrono::minutes(high).count()));
+    };
+
+    if (!adventurer.nextPlanAt)
+    {
+        adventurer.nextPlanAt = tick + minutes(0min, kMaxStay);
+        return;
+    }
+
+    if (tick < *adventurer.nextPlanAt)
+    {
+        return;
+    }
+
+    adventurer.nextPlanAt = tick + minutes(kMinStay, kMaxStay);
+
+    const bool special = adventurer.homeZone != xi::ZoneId::Unknown;
+    if (special && adventurer.bonds.empty())
+    {
+        return;
+    }
+
+    const auto wanted = [&]() -> Maybe<xi::ZoneId>
+    {
+        const auto goesHome = xirand::GetRandomNumber(100) < (special ? 40 : 20);
+        if (special && goesHome)
+        {
+            return adventurer.homeZone;
+        }
+
+        if (goesHome)
+        {
+            return adventurers::atlas::findCity(adventurer.zoneId);
+        }
+
+        const auto grounds = adventurers::atlas::huntingGrounds(adventurer.zoneId, levelNow(adventurer), 5);
+        if (grounds.empty())
+        {
+            return std::nullopt;
+        }
+
+        return xirand::GetRandomElement(grounds);
+    }();
+
+    if (wanted && *wanted != adventurer.zoneId && hasRoom(*wanted, false))
+    {
+        setTrip(adventurer, walkingTrip(adventurer.zoneId, *wanted));
+    }
+}
+
 void logIn(Adventurer& adventurer, CZone* PZone, const timer::time_point tick)
 {
     TracyZoneScoped;
@@ -454,8 +583,11 @@ void logIn(Adventurer& adventurer, CZone* PZone, const timer::time_point tick)
         adventurer.notes = lua.create_table();
     }
 
-    adventurer.mind["notes"] = adventurer.notes;
-    adventurer.tradeItem     = 0;
+    adventurer.mind["notes"]     = adventurer.notes;
+    adventurer.mind["levelNow"]  = levelNow(adventurer);
+    adventurer.mind["hoursAway"] = adventurer.lastSeen == 0 ? 0.0 : (earth_time::timestamp() - adventurer.lastSeen) / 3600.0;
+    adventurer.nextPlanAt.reset();
+    adventurer.tradeItem = 0;
     adventurer.nextLegAt.reset();
     adventurer.travelProgress = tick;
 
@@ -491,6 +623,10 @@ void forceLogOut(Adventurer& adventurer)
 void finishLeaving(Adventurer& adventurer, const CCharEntity* PChar, const timer::time_point tick)
 {
     const auto name = PChar->getName();
+
+    adventurer.level    = PChar->GetMLevel();
+    adventurer.lastSeen = earth_time::timestamp();
+    db::preparedStmt("UPDATE adventurers SET last_seen = ? WHERE charid = ?", adventurer.lastSeen, adventurer.charId);
 
     // Died or was warped, so it carries on from wherever it was sent
     if (PChar->loc.destination != xi::ZoneId::Unknown && PChar->loc.destination != adventurer.zoneId)
@@ -804,6 +940,27 @@ void skipEvent(MapSession* PSession)
     fields->Mode       = static_cast<uint16>(GP_CLI_COMMAND_EVENTEND_MODE::End);
     fields->EventNum   = static_cast<uint16>(PChar->getZone());
     fields->EventPara  = PChar->currentEvent->eventId;
+    fields->EndPara    = gRoster.at(PChar->id).eventOption;
+    send(PSession, *packet);
+}
+
+void joinParty(CCharEntity* PChar, MapSession* PSession, CCharEntity* PPlayer)
+{
+    auto* PLeader = PPlayer;
+    if (PPlayer->PParty != nullptr)
+    {
+        PLeader = dynamic_cast<CCharEntity*>(PPlayer->PParty->GetLeader());
+    }
+
+    if (PLeader == nullptr || PChar->PParty != nullptr)
+    {
+        return;
+    }
+
+    PChar->InvitePending = { .entity = EntityId(PLeader), .kind = PartyKind::Party };
+
+    const auto packet                                   = makePacket<GP_CLI_COMMAND_GROUP_SOLICIT_RES>();
+    packet->as<GP_CLI_COMMAND_GROUP_SOLICIT_RES>()->Res = static_cast<uint8>(GP_CLI_COMMAND_GROUP_SOLICIT_RES_RES::Accept);
     send(PSession, *packet);
 }
 
@@ -834,11 +991,26 @@ void update(Adventurer& adventurer, const timer::time_point tick)
         return;
     }
 
+    if (PChar->status == xi::Status::Normal && adventurer.calledBy != 0)
+    {
+        auto* PPlayer       = zoneutils::GetChar(adventurer.calledBy);
+        adventurer.calledBy = 0;
+        if (PPlayer != nullptr)
+        {
+            joinParty(PChar, PSession, PPlayer);
+        }
+    }
+
     if (PChar->status == xi::Status::Normal)
     {
         answerInvite(adventurer, PSession, tick);
         think(adventurer, PChar, tick);
-        move(adventurer, PChar, tick);
+
+        // Trading only works close together
+        if (PChar->TradePending.entity.UniqueNo == 0 && tick >= adventurer.standStillUntil)
+        {
+            move(adventurer, PChar, tick);
+        }
     }
 }
 
@@ -1059,8 +1231,8 @@ void say(const uint32 charId, const std::string& message)
 }
 
 // The nearest unclaimed monster of a difficulty (EMobDifficulty) it wants. skipId is one it could not reach.
-// With a name, only that kind will do.
-auto findPrey(const uint32 charId, const float range, const uint8 easiest, const uint8 hardest, const uint32 skipId, const sol::optional<std::string>& name) -> sol::object
+// With a name, only that kind will do. highest is the level it may have at most, or 0 for any.
+auto findPrey(const uint32 charId, const float range, const uint8 easiest, const uint8 hardest, const uint32 skipId, const uint8 highest, const sol::optional<std::string>& name) -> sol::object
 {
     auto* PSession = onlineSession(charId);
     if (PSession == nullptr)
@@ -1076,7 +1248,7 @@ auto findPrey(const uint32 charId, const float range, const uint8 easiest, const
         {
             if (PMob->PAI->IsSpawned() && PMob->isAlive() && PMob->status == xi::Status::Update && PMob->allegiance == xi::Allegiance::Mob &&
                 PMob->m_OwnerID.UniqueNo == 0 && !PMob->PAI->IsEngaged() && !PMob->PAI->IsUntargetable() && PMob->id != skipId &&
-                (!name || PMob->getName() == *name))
+                (highest == 0 || PMob->GetMLevel() <= highest) && (!name || PMob->getName() == *name))
             {
                 const auto away       = distance(PChar->loc.p, PMob->loc.p);
                 const auto difficulty = static_cast<uint8>(charutils::CheckMob(PChar->GetMLevel(), PMob));
@@ -1137,7 +1309,7 @@ auto findAttacker(const uint32 charId, const float range) -> sol::object
 // Shops. The keeper has to be talked to first, which fills the shop.
 //
 
-auto buy(const uint32 charId, const uint16 itemId) -> bool
+auto buy(const uint32 charId, const uint16 itemId, const uint32 quantity) -> bool
 {
     auto* PSession = onlineSession(charId);
     if (PSession == nullptr)
@@ -1152,7 +1324,7 @@ auto buy(const uint32 charId, const uint16 itemId) -> bool
         {
             const auto packet     = makePacket<GP_CLI_COMMAND_SHOP_BUY>();
             auto*      fields     = packet->as<GP_CLI_COMMAND_SHOP_BUY>();
-            fields->ItemNum       = 1;
+            fields->ItemNum       = quantity;
             fields->ShopItemIndex = slot;
             send(PSession, *packet);
             return true;
@@ -1160,6 +1332,21 @@ auto buy(const uint32 charId, const uint16 itemId) -> bool
     }
 
     return false;
+}
+
+void buyFromGuild(const uint32 charId, const uint16 itemId, const uint8 quantity)
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return;
+    }
+
+    const auto packet = makePacket<GP_CLI_COMMAND_GUILD_BUY>();
+    auto*      fields = packet->as<GP_CLI_COMMAND_GUILD_BUY>();
+    fields->ItemNo    = itemId;
+    fields->ItemNum   = quantity;
+    send(PSession, *packet);
 }
 
 void sell(const uint32 charId, const uint8 slot)
@@ -1237,7 +1424,7 @@ void answerTreasure(const uint32 charId, const uint8 slot, const bool wants)
 // Handing something over, in the normal trade window
 //
 
-void offerTrade(const uint32 charId, CLuaBaseEntity* target, const uint16 itemId)
+void offerTrade(const uint32 charId, CLuaBaseEntity* target, const uint16 itemId, const uint32 count)
 {
     auto* PSession = onlineSession(charId);
     if (PSession == nullptr)
@@ -1247,6 +1434,7 @@ void offerTrade(const uint32 charId, CLuaBaseEntity* target, const uint16 itemId
 
     auto& adventurer       = gRoster.at(charId);
     adventurer.tradeItem   = itemId;
+    adventurer.tradeCount  = count;
     adventurer.tradePlaced = false;
 
     const auto packet                                = makePacket<GP_CLI_COMMAND_TRADE_REQ>();
@@ -1302,12 +1490,12 @@ auto continueTrade(const uint32 charId) -> std::string
         for (uint8 slot = 1; slot <= PStorage->GetSize(); ++slot)
         {
             const auto* PItem = PStorage->GetItem(slot);
-            if (PItem != nullptr && PItem->getID() == adventurer.tradeItem && !isWorn(PChar, PItem))
+            if (PItem != nullptr && PItem->getID() == adventurer.tradeItem && PItem->getQuantity() >= adventurer.tradeCount && !isWorn(PChar, PItem))
             {
                 const auto packet      = makePacket<GP_CLI_COMMAND_TRADE_LIST>();
                 auto*      fields      = packet->as<GP_CLI_COMMAND_TRADE_LIST>();
                 fields->TradeIndex     = 1; // The first one is for gil
-                fields->ItemNum        = 1;
+                fields->ItemNum        = adventurer.tradeCount;
                 fields->ItemNo         = adventurer.tradeItem;
                 fields->ItemIndex      = slot;
                 adventurer.tradePlaced = true;
@@ -1321,6 +1509,26 @@ auto continueTrade(const uint32 charId) -> std::string
     }
 
     answerTrade(PSession, GP_CLI_COMMAND_TRADE_RES_KIND::Make);
+    return "open";
+}
+
+// Says yes to a trade that a player asked for, and takes whatever they put in. "none" when nobody asks.
+auto acceptTrade(const uint32 charId) -> std::string
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return "none";
+    }
+
+    auto* PChar = PSession->PChar.get();
+    if (PChar->TradePending.entity.UniqueNo == 0 || PChar->TradePending.initiator)
+    {
+        return "none";
+    }
+
+    const auto isOpen = PChar->activePlayerTradeTransaction() != nullptr;
+    answerTrade(PSession, isOpen ? GP_CLI_COMMAND_TRADE_RES_KIND::Make : GP_CLI_COMMAND_TRADE_RES_KIND::Start);
     return "open";
 }
 
@@ -1405,6 +1613,253 @@ auto equipment(const uint16 itemId) -> sol::object
     }
 
     return info;
+}
+
+//
+// Crafting, and trading with NPCs
+//
+
+// The slot of a stack that has at least one more than was already taken from it
+auto findStack(CCharEntity* PChar, const uint16 itemId, const uint32 quantity, std::map<uint8, uint32>& taken) -> uint8
+{
+    const auto* PStorage = PChar->getStorage(xi::Container::Inventory);
+    for (uint8 slot = 1; slot <= PStorage->GetSize(); ++slot)
+    {
+        const auto* PItem = PStorage->GetItem(slot);
+        if (PItem != nullptr && PItem->getID() == itemId && !PItem->isBusy() && !isWorn(PChar, PItem) && PItem->getQuantity() >= taken[slot] + quantity)
+        {
+            taken[slot] += quantity;
+            return slot;
+        }
+    }
+
+    return 0;
+}
+
+// Returns whether it started
+auto craft(const uint32 charId, const uint16 crystal, const sol::table& ingredients) -> bool
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr || ingredients.size() == 0 || ingredients.size() > 8)
+    {
+        return false;
+    }
+
+    auto*                   PChar  = PSession->PChar.get();
+    const auto              packet = makePacket<GP_CLI_COMMAND_COMBINE_ASK>();
+    auto*                   fields = packet->as<GP_CLI_COMMAND_COMBINE_ASK>();
+    std::map<uint8, uint32> taken;
+
+    fields->Crystal    = crystal;
+    fields->CrystalIdx = findStack(PChar, crystal, 1, taken);
+    fields->Items      = static_cast<uint8>(ingredients.size());
+    if (fields->CrystalIdx == 0)
+    {
+        return false;
+    }
+
+    for (uint8 index = 0; index < fields->Items; ++index)
+    {
+        fields->ItemNo[index]  = ingredients.get<uint16>(index + 1);
+        fields->TableNo[index] = findStack(PChar, fields->ItemNo[index], 1, taken);
+        if (fields->TableNo[index] == 0)
+        {
+            return false;
+        }
+    }
+
+    send(PSession, *packet);
+    return PChar->isCrafting();
+}
+
+// items is a list of { item, how many }. Returns false if it does not have them.
+auto tradeNpc(const uint32 charId, CLuaBaseEntity* target, const sol::table& items) -> bool
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr || items.size() > 8)
+    {
+        return false;
+    }
+
+    const auto              packet = makePacket<GP_CLI_COMMAND_ITEM_TRANSFER>();
+    auto*                   fields = packet->as<GP_CLI_COMMAND_ITEM_TRANSFER>();
+    std::map<uint8, uint32> taken;
+
+    fields->UniqueNo = target->GetBaseEntity()->id;
+    fields->ActIndex = target->GetBaseEntity()->targid;
+    fields->ItemNum  = static_cast<uint8>(items.size());
+    for (uint8 index = 0; index < fields->ItemNum; ++index)
+    {
+        const sol::table entry              = items[index + 1];
+        fields->ItemNumTbl[index]           = entry.get<uint32>(2);
+        fields->PropertyItemIndexTbl[index] = findStack(PSession->PChar.get(), entry.get<uint16>(1), fields->ItemNumTbl[index], taken);
+        if (fields->PropertyItemIndexTbl[index] == 0)
+        {
+            return false;
+        }
+    }
+
+    send(PSession, *packet);
+    return true;
+}
+
+// Sends part of a stack to someone's delivery box. Bonus stats and the maker's name stay on it.
+auto mail(const uint32 charId, const uint32 receiverId, const uint16 itemId, const uint32 quantity) -> bool
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return false;
+    }
+
+    auto*                   PChar = PSession->PChar.get();
+    std::map<uint8, uint32> taken;
+    const auto              slot     = findStack(PChar, itemId, quantity, taken);
+    const auto              receiver = db::preparedStmt("SELECT charname FROM chars WHERE charid = ?", receiverId);
+    if (slot == 0 || !receiver || !receiver->next())
+    {
+        return false;
+    }
+
+    const auto* PItem = PChar->getStorage(xi::Container::Inventory)->GetItem(slot);
+    if (PItem->hasFlag(xi::ItemFlag::Exclusive))
+    {
+        return false;
+    }
+
+    return db::transaction(
+        [&]
+        {
+            const auto sent = db::preparedStmt("INSERT INTO delivery_box(charid, charname, box, itemid, itemsubid, quantity, extra, senderid, sender) VALUES(?, ?, 1, ?, ?, ?, ?, ?, ?)",
+                                               receiverId,
+                                               receiver->get<std::string>("charname"),
+                                               itemId,
+                                               PItem->getSubID(),
+                                               quantity,
+                                               PItem->m_extra,
+                                               charId,
+                                               PChar->getName());
+
+            const auto taking = ItemClaimTransaction::start(PChar);
+            if (!sent || !sent->rowsAffected() || !taking || !taking->take(xi::Container::Inventory, slot, quantity) || !taking->commit())
+            {
+                throw std::runtime_error("could not mail an item");
+            }
+        });
+}
+
+//
+// Remembering players
+//
+
+auto bondWith(const uint32 charId, const uint32 playerId) -> sol::table
+{
+    const auto it    = gRoster.find(charId);
+    const auto found = it != gRoster.end() && it->second.bonds.contains(playerId);
+    const auto bond  = found ? it->second.bonds.at(playerId) : Bond{};
+    return lua.create_table_with("isFriend", bond.isFriend, "met", bond.met, "trust", bond.trust, "lastSeen", bond.lastSeen);
+}
+
+void saveBond(const uint32 charId, const uint32 playerId, const sol::table& values)
+{
+    const auto it = gRoster.find(charId);
+    if (it == gRoster.end())
+    {
+        return;
+    }
+
+    const Bond bond{
+        .isFriend = values.get_or("isFriend", false),
+        .met      = values.get_or<uint32>("met", 0),
+        .trust    = values.get_or<uint32>("trust", 0),
+        .lastSeen = values.get_or<uint32>("lastSeen", 0),
+    };
+
+    it->second.bonds[playerId] = bond;
+    db::preparedStmt("REPLACE INTO adventurer_bonds(charid, playerid, is_friend, met, trust, last_seen) VALUES(?, ?, ?, ?, ?, ?)",
+                     charId,
+                     playerId,
+                     static_cast<uint8>(bond.isFriend),
+                     bond.met,
+                     bond.trust,
+                     bond.lastSeen);
+}
+
+// The adventurers a player made friends with: { id, name, level, zone, online }
+auto friendsOf(const uint32 playerId) -> sol::table
+{
+    auto list = lua.create_table();
+    for (const auto& [charId, adventurer] : gRoster)
+    {
+        if (const auto it = adventurer.bonds.find(playerId); it != adventurer.bonds.end() && it->second.isFriend)
+        {
+            const auto* PSession = onlineSession(charId);
+            auto        level    = levelNow(adventurer);
+            if (PSession != nullptr)
+            {
+                level = PSession->PChar->GetMLevel();
+            }
+            else if (const auto* PPlayer = zoneutils::GetChar(playerId))
+            {
+                // Friends do not run ahead, see levelFor in bonds.lua
+                level = std::max(adventurer.level, std::min<uint8>(level, PPlayer->GetMLevel() + kFriendGap));
+            }
+
+            list.add(lua.create_table_with("id", charId, "name", adventurer.name, "level", level, "zone", adventurer.zoneId, "online", adventurer.online));
+        }
+    }
+
+    return list;
+}
+
+// Brings a friend to a player and into the party, wherever it was. Returns why not, or an empty text.
+auto call(const uint32 charId, CLuaBaseEntity* target) -> std::string
+{
+    const auto it      = gRoster.find(charId);
+    auto*      PPlayer = dynamic_cast<CCharEntity*>(target->GetBaseEntity());
+    if (it == gRoster.end() || PPlayer == nullptr || PPlayer->loc.zone == nullptr)
+    {
+        return "unknown";
+    }
+
+    if (PPlayer->PParty != nullptr && PPlayer->PParty->IsFull())
+    {
+        return "full";
+    }
+
+    auto& adventurer = it->second;
+    auto* PSession   = onlineSession(charId);
+    if (PSession != nullptr && PSession->PChar->PParty != nullptr)
+    {
+        if (PSession->PChar->PParty == PPlayer->PParty)
+        {
+            return "here";
+        }
+
+        if (findCompanion(PSession->PChar.get()) != nullptr)
+        {
+            return "busy";
+        }
+
+        const auto packet = makePacket<GP_CLI_COMMAND_GROUP_LEAVE>();
+        send(PSession, *packet);
+    }
+
+    setTrip(adventurer, {});
+    if (PSession != nullptr && PSession->PChar->loc.zone == PPlayer->loc.zone)
+    {
+        joinParty(PSession->PChar.get(), PSession, PPlayer);
+        return "";
+    }
+
+    if (PSession != nullptr)
+    {
+        forceLogOut(adventurer);
+    }
+
+    setZone(adventurer, PPlayer->loc.zone->GetID(), PPlayer->loc.p);
+    adventurer.calledBy = PPlayer->id;
+    return "";
 }
 
 void setErrand(const uint32 charId, const std::string& errand)
@@ -1520,6 +1975,17 @@ void registerBody()
                      });
 
     map.set_function("exits", &exitsOf);
+    map.set_function("huntingGrounds", [](const xi::ZoneId from, const uint8 level, const uint8 count) -> sol::table
+                     {
+                         auto list = lua.create_table();
+                         for (const auto zoneId : adventurers::atlas::huntingGrounds(from, level, count))
+                         {
+                             list.add(static_cast<uint16>(zoneId));
+                         }
+
+                         return list;
+                     });
+    map.set_function("block", &adventurers::atlas::block);
     map.set_function("canRide", &adventurers::atlas::canRide);
     map.set_function("equipment", &equipment);
 
@@ -1538,6 +2004,35 @@ void registerBody()
                       });
     body.set_function("startTrip", &startTrip);
     body.set_function("buy", &buy);
+    body.set_function("buyFromGuild", &buyFromGuild);
+    body.set_function("craft", &craft);
+    body.set_function("tradeNpc", &tradeNpc);
+    body.set_function("acceptTrade", &acceptTrade);
+    body.set_function("mail", &mail);
+    body.set_function("bond", &bondWith);
+    body.set_function("saveBond", &saveBond);
+    body.set_function("friendsOf", &friendsOf);
+    body.set_function("call", &call);
+    body.set_function("pick", [](const uint32 charId, const uint32 option)
+                      {
+                          if (const auto it = gRoster.find(charId); it != gRoster.end())
+                          {
+                              it->second.eventOption = option;
+                          }
+                      });
+    body.set_function("online", []() -> sol::table
+                      {
+                          auto list = lua.create_table();
+                          for (const auto& [charId, adventurer] : gRoster)
+                          {
+                              if (adventurer.online)
+                              {
+                                  list.add(charId);
+                              }
+                          }
+
+                          return list;
+                      });
     body.set_function("sell", &sell);
     body.set_function("treasure", &treasure);
     body.set_function("answerTreasure", &answerTreasure);
@@ -1560,6 +2055,24 @@ void registerBody()
 
                           return gRoster.at(charId).mind;
                       });
+    body.set_function("whereIs", [](const uint32 charId) -> xi::ZoneId
+                      {
+                          const auto it = gRoster.find(charId);
+                          if (it == gRoster.end())
+                          {
+                              return xi::ZoneId::Unknown;
+                          }
+
+                          return it->second.zoneId;
+                      });
+    body.set_function("standStill", [](const uint32 charId, const uint32 seconds)
+                      {
+                          const auto it = gRoster.find(charId);
+                          if (it != gRoster.end())
+                          {
+                              it->second.standStillUntil = timer::now() + std::chrono::seconds(seconds);
+                          }
+                      });
     body.set_function("isAdventurer", [](const uint32 charId) -> bool
                       {
                           return gRoster.contains(charId);
@@ -1571,21 +2084,26 @@ void registerBody()
 namespace adventurers
 {
 
-void init(MapNetworking& networking)
+void init(MapNetworking& networking, const bool populate)
 {
     gNetworking = &networking;
+    gPopulate   = populate;
     gRoster.clear();
     gLastPlayerSeen.clear();
     gCost = {};
 
-    const auto rset = db::preparedStmt("SELECT a.*, c.accid, c.pos_zone FROM adventurers AS a INNER JOIN chars AS c ON c.charid = a.charid");
+    const auto rset = db::preparedStmt("SELECT a.*, c.accid, c.charname, c.pos_zone, s.mlvl FROM adventurers AS a INNER JOIN chars AS c ON c.charid = a.charid INNER JOIN char_stats AS s ON s.charid = a.charid");
     while (rset && rset->next())
     {
         const auto charId = rset->get<uint32>("charid");
         auto&      entry  = gRoster[charId];
         entry.charId      = charId;
         entry.accountId   = rset->get<uint32>("accid");
+        entry.name        = rset->get<std::string>("charname");
         entry.zoneId      = static_cast<xi::ZoneId>(rset->get<uint16>("pos_zone"));
+        entry.homeZone    = static_cast<xi::ZoneId>(rset->get<uint16>("home_zone"));
+        entry.level       = std::max<uint8>(rset->get<uint8>("mlvl"), 1);
+        entry.lastSeen    = rset->get<uint32>("last_seen");
         entry.errand      = rset->get<std::string>("errand");
         entry.errandSince = rset->get<uint32>("errand_since");
         entry.trip        = readTrip(rset->get<std::string>("trip"));
@@ -1598,6 +2116,20 @@ void init(MapNetworking& networking)
             .favouriteJob = rset->get<uint8>("favourite_job"),
             .secondJob    = rset->get<uint8>("second_job"),
         };
+    }
+
+    const auto bonds = db::preparedStmt("SELECT * FROM adventurer_bonds");
+    while (bonds && bonds->next())
+    {
+        if (const auto it = gRoster.find(bonds->get<uint32>("charid")); it != gRoster.end())
+        {
+            it->second.bonds[bonds->get<uint32>("playerid")] = Bond{
+                .isFriend = bonds->get<uint8>("is_friend") != 0,
+                .met      = bonds->get<uint32>("met"),
+                .trust    = bonds->get<uint32>("trust"),
+                .lastSeen = bonds->get<uint32>("last_seen"),
+            };
+        }
     }
 
     lua.set_function("CreateAdventurer",
@@ -1626,6 +2158,8 @@ void init(MapNetworking& networking)
                              .sociability  = optional("sociability"),
                              .favouriteJob = optional("job"),
                              .secondJob    = optional("secondJob"),
+                             .homeZone     = static_cast<xi::ZoneId>(table.get_or<uint16>("home", 0)),
+                             .level        = table.get_or<uint8>("level", 1),
                              .zoneId       = static_cast<xi::ZoneId>(table.get_or<uint16>("zone", 0)),
                          };
                          params.pos.x        = table.get_or("x", 0.0f);
@@ -1647,8 +2181,34 @@ void init(MapNetworking& networking)
                          return newMind(it->second);
                      });
     lua.set_function("IsAdventurerOnline", &adventurers::isOnline);
+    lua.set_function("GetAdventurerId",
+                     [](const std::string& name) -> sol::optional<uint32>
+                     {
+                         const auto it = std::ranges::find_if(gRoster,
+                                                              [&](const auto& entry)
+                                                              {
+                                                                  return entry.second.name == name;
+                                                              });
+                         if (it == gRoster.end())
+                         {
+                             return sol::nullopt;
+                         }
+
+                         return it->first;
+                     });
 
     registerBody();
+
+    const sol::object start = lua["xi"]["adventurers"]["onStart"];
+    if (start.is<sol::protected_function>())
+    {
+        const auto result = start.as<sol::protected_function>()();
+        if (!result.valid())
+        {
+            const sol::error err = result;
+            ShowErrorFmt("Adventurers could not start: {}", err.what());
+        }
+    }
 
     ShowInfoFmt("Loaded {} adventurers", gRoster.size());
 }
@@ -1684,7 +2244,7 @@ auto create(const CreateParams& params) -> uint32
         return value <= 100;
     };
 
-    if (!isValidName(params.name) || race < 1 || race > 8 || face > 15 || size > 2 || nation > 2 ||
+    if (!isValidName(params.name) || params.level < 1 || params.level > kHighestLevel || race < 1 || race > 8 || face > 15 || size > 2 || nation > 2 ||
         !isJob(personality.favouriteJob) || !isJob(personality.secondJob) ||
         !isTrait(personality.courage) || !isTrait(personality.kindness) || !isTrait(personality.curiosity) ||
         !isTrait(personality.patience) || !isTrait(personality.sociability))
@@ -1700,7 +2260,14 @@ auto create(const CreateParams& params) -> uint32
         return 0;
     }
 
-    Adventurer adventurer{ .zoneId = params.zoneId, .personality = personality };
+    Adventurer adventurer{
+        .name        = params.name,
+        .zoneId      = params.zoneId,
+        .homeZone    = params.homeZone,
+        .level       = params.level,
+        .lastSeen    = earth_time::timestamp(),
+        .personality = personality,
+    };
 
     const auto created = db::transaction(
         [&]
@@ -1740,7 +2307,7 @@ auto create(const CreateParams& params) -> uint32
                                      pos.y,
                                      pos.z));
             require(db::preparedStmt("INSERT INTO char_look(charid, face, race, size) VALUES(?, ?, ?, ?)", adventurer.charId, face, race, size));
-            require(db::preparedStmt("INSERT INTO char_stats(charid, mjob) VALUES(?, ?)", adventurer.charId, personality.favouriteJob));
+            require(db::preparedStmt("INSERT INTO char_stats(charid, mjob, mlvl) VALUES(?, ?, ?)", adventurer.charId, personality.favouriteJob, params.level));
 
             // Some of these rows already come from a trigger on `chars`
             constexpr auto emptyRows = std::to_array<db::Query>({
@@ -1759,7 +2326,17 @@ auto create(const CreateParams& params) -> uint32
                 require(db::preparedStmt(db::selected(query), adventurer.charId));
             }
 
-            require(db::preparedStmt("INSERT INTO adventurers(charid, courage, kindness, curiosity, patience, sociability, favourite_job, second_job) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+            constexpr auto setLevel = std::to_array<db::Query>({
+                "UPDATE char_jobs SET genkai = 75, war = ? WHERE charid = ?",
+                "UPDATE char_jobs SET genkai = 75, mnk = ? WHERE charid = ?",
+                "UPDATE char_jobs SET genkai = 75, whm = ? WHERE charid = ?",
+                "UPDATE char_jobs SET genkai = 75, blm = ? WHERE charid = ?",
+                "UPDATE char_jobs SET genkai = 75, rdm = ? WHERE charid = ?",
+                "UPDATE char_jobs SET genkai = 75, thf = ? WHERE charid = ?",
+            });
+            require(db::preparedStmt(db::selected(setLevel[personality.favouriteJob - kFirstJob]), params.level, adventurer.charId));
+
+            require(db::preparedStmt("INSERT INTO adventurers(charid, courage, kindness, curiosity, patience, sociability, favourite_job, second_job, home_zone, last_seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                      adventurer.charId,
                                      personality.courage,
                                      personality.kindness,
@@ -1767,7 +2344,9 @@ auto create(const CreateParams& params) -> uint32
                                      personality.patience,
                                      personality.sociability,
                                      personality.favouriteJob,
-                                     personality.secondJob));
+                                     personality.secondJob,
+                                     params.homeZone,
+                                     adventurer.lastSeen));
         });
 
     if (!created)
@@ -1793,6 +2372,7 @@ auto remove(const uint32 charId) -> bool
     deleteSessionRow(it->second);
 
     // A trigger on `chars` clears the other character tables
+    db::preparedStmt("DELETE FROM adventurer_bonds WHERE charid = ?", charId);
     db::preparedStmt("DELETE FROM adventurers WHERE charid = ?", charId);
     db::preparedStmt("DELETE FROM chars WHERE charid = ?", charId);
     db::preparedStmt("DELETE FROM accounts WHERE id = ?", it->second.accountId);
@@ -1878,6 +2458,26 @@ void onChat(CCharEntity* PChar, const std::string& message, const Hearing hearin
         }
     }
 
+    // A friend far away hears a tell too
+    if (listener == nullptr && hearing == Hearing::Tell)
+    {
+        for (const auto& [charId, adventurer] : gRoster)
+        {
+            const sol::object ears = lua["xi"]["adventurers"]["onHearFar"];
+            if (lower(adventurer.name) == lower(recipient) && ears.is<sol::protected_function>())
+            {
+                const auto result = ears.as<sol::protected_function>()(charId, CLuaBaseEntity(PChar), text);
+                if (!result.valid())
+                {
+                    const sol::error err = result;
+                    ShowErrorFmt("Adventurer {} could not answer: {}", adventurer.name, err.what());
+                }
+
+                return;
+            }
+        }
+    }
+
     const sol::object ears = lua["xi"]["adventurers"]["onHear"];
     if (listener == nullptr || !listener->mind.valid() || !ears.is<sol::protected_function>())
     {
@@ -1895,7 +2495,7 @@ void onChat(CCharEntity* PChar, const std::string& message, const Hearing hearin
 
 void onZoneTick(CZone* PZone, const timer::time_point tick)
 {
-    if (gNetworking == nullptr || gRoster.empty())
+    if (gNetworking == nullptr || (gRoster.empty() && !gPopulate))
     {
         return;
     }
@@ -1924,9 +2524,13 @@ void onZoneTick(CZone* PZone, const timer::time_point tick)
             deleteSessionRow(adventurer);
         }
 
-        if (!adventurer.online && !(playersIn && adventurer.zoneId == zoneId))
+        if (!adventurer.online && adventurer.calledBy == 0 && !adventurer.keepPartyUntil && !(playersIn && adventurer.zoneId == zoneId))
         {
             travelUnseen(adventurer, tick);
+            if (adventurer.trip.empty())
+            {
+                planUnseen(adventurer, tick);
+            }
         }
 
         if (adventurer.zoneId != zoneId)
@@ -1945,11 +2549,31 @@ void onZoneTick(CZone* PZone, const timer::time_point tick)
             }
         }
         // Loading a character takes several queries, so only one arrives per tick
-        else if (playersIn && !loggedIn && tick >= adventurer.retryLoginAt)
+        else if (playersIn && !loggedIn && tick >= adventurer.retryLoginAt && (adventurer.calledBy != 0 || adventurer.keepPartyUntil || hasRoom(zoneId, true)))
         {
             worked   = true;
             loggedIn = true;
             logIn(adventurer, PZone, tick);
+        }
+    }
+
+    // The world fills up one adventurer at a time
+    if (gPopulate && playersIn && !loggedIn)
+    {
+        const sol::object populate = lua["xi"]["adventurers"]["populate"];
+        gPopulate                  = false;
+        if (populate.is<sol::protected_function>())
+        {
+            const auto wanted  = settings::get<uint32>("main.ADVENTURER_COUNT");
+            const auto present = static_cast<uint32>(gRoster.size());
+            const auto result  = populate.as<sol::protected_function>()(wanted > present);
+            if (!result.valid())
+            {
+                const sol::error err = result;
+                ShowErrorFmt("Adventurers could not be created: {}", err.what());
+            }
+
+            gPopulate = result.valid() && result.get<bool>();
         }
     }
 

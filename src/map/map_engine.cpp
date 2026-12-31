@@ -271,7 +271,7 @@ auto MapEngine::init() -> Task<void>
     db::preparedStmt("DELETE FROM char_vars WHERE expiry > 0 AND expiry <= ?", currentTimestamp);
     db::preparedStmt("DELETE FROM server_variables WHERE expiry > 0 AND expiry <= ?", currentTimestamp);
 
-    adventurers::init(networking());
+    adventurers::init(networking(), !config_.isTestServer);
 
     moduleutils::OnInit();
 

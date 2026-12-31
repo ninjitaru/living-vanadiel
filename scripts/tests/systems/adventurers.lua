@@ -41,6 +41,11 @@ describe('Adventurers', function()
 
     after_each(function()
         DeleteAdventurer(adventurerId)
+
+        -- Mistakes in a script only show up in the log
+        for _, line in pairs(xi.test.world:getLogs()) do
+            assert(not string.find(line, 'could not think') and not string.find(line, 'could not answer'), line)
+        end
     end)
 
     it('arrive when a player is in their zone', function()

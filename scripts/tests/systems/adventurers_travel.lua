@@ -26,6 +26,11 @@ describe('Adventurers find their way', function()
 
     after_each(function()
         DeleteAdventurer(adventurerId)
+
+        -- Mistakes in a script only show up in the log
+        for _, line in pairs(xi.test.world:getLogs()) do
+            assert(not string.find(line, 'could not think') and not string.find(line, 'could not answer'), line)
+        end
     end)
 
     it('know that monsters live outside of cities', function()
@@ -93,7 +98,7 @@ describe('Adventurers find their way', function()
         assert(IsAdventurerOnline(adventurerId), 'Expected it to be in the city')
 
         -- Nobody tells it where to go
-        expectWithin(400, 'Expected it to leave the city', function()
+        expectWithin(3000, 'Expected it to leave the city', function()
             return not IsAdventurerOnline(adventurerId)
         end)
 
@@ -102,14 +107,20 @@ describe('Adventurers find their way', function()
         end
 
         -- Follow it out. It must be there and find something to fight.
-        local ground = AdventurerAtlas.findHuntingGround(xi.zone.SOUTHERN_SAN_DORIA, 1)
+        local ground = AdventurerBody.whereIs(adventurerId)
+        assert(AdventurerAtlas.isHuntingGround(ground, 1), 'Expected it to go somewhere to hunt')
         player:gotoZone(ground)
         expectWithin(10, 'Expected it to have arrived outside', function()
             return IsAdventurerOnline(adventurerId)
         end)
 
         assert(GetPlayerByID(adventurerId):getZoneID() == ground, 'Expected it in the hunting ground')
-        expectWithin(900, 'Expected it to find a monster', function()
+        expectWithin(3000, 'Expected it to find a monster', function()
+            local zone = AdventurerBody.whereIs(adventurerId)
+            if zone ~= player:getZoneID() then
+                player:gotoZone(zone)
+            end
+
             local entity = GetPlayerByID(adventurerId)
             return entity and entity:isEngaged()
         end)

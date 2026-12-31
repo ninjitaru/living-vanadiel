@@ -31,6 +31,11 @@ end
 
 ---@nodiscard
 ---@return integer
+function CItem:getStackSize()
+end
+
+---@nodiscard
+---@return integer
 function CItem:getLocationID()
 end
 

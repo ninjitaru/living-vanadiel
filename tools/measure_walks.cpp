@@ -6,6 +6,7 @@
 #include <DetourNavMesh.h>
 #include <DetourNavMeshQuery.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -103,7 +104,24 @@ auto find(const dtNavMeshQuery& query, const dtQueryFilter& filter, const Point&
     return {};
 }
 
-auto measure(const dtNavMeshQuery& query, const dtQueryFilter& filter, const Spot& from, const Spot& to) -> float
+// Whether a straight piece of the path goes through a door
+auto passes(const float* a, const float* b, const Point& door) -> bool
+{
+    const float x      = b[0] - a[0];
+    const float z      = b[2] - a[2];
+    const float square = x * x + z * z;
+    float       along  = 0.0f;
+    if (square > 0.0f)
+    {
+        along = std::clamp(((door[0] - a[0]) * x + (door[2] - a[2]) * z) / square, 0.0f, 1.0f);
+    }
+
+    return std::hypot(door[0] - a[0] - along * x, door[2] - a[2] - along * z) < 3.0f &&
+           std::abs(door[1] - a[1] - along * (b[1] - a[1])) < 5.0f;
+}
+
+// passed gets the numbers of the doors on the way
+auto measure(const dtNavMeshQuery& query, const dtQueryFilter& filter, const Spot& from, const Spot& to, const std::vector<Point>& doors, std::string& passed) -> float
 {
     static std::vector<dtPolyRef> polys(kMaxPath);
     static std::vector<float>     corners(kMaxPath * 3);
@@ -138,6 +156,18 @@ auto measure(const dtNavMeshQuery& query, const dtQueryFilter& filter, const Spo
         length += std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
     }
 
+    for (size_t door = 0; door < doors.size(); ++door)
+    {
+        for (int i = 1; i < points; ++i)
+        {
+            if (passes(&corners[(i - 1) * 3], &corners[i * 3], doors[door]))
+            {
+                passed += (passed.empty() ? ":" : ",") + std::to_string(door);
+                break;
+            }
+        }
+    }
+
     return length;
 }
 
@@ -149,10 +179,12 @@ auto main() -> int
     std::string path;
     int         arrivals = 0;
     int         exits    = 0;
-    while (std::cin >> word >> path >> arrivals >> exits)
+    int         doors    = 0;
+    while (std::cin >> word >> path >> arrivals >> exits >> doors)
     {
         const auto from = readPoints(arrivals);
         const auto to   = readPoints(exits);
+        const auto shut = readPoints(doors);
 
         dtQueryFilter filter;
         filter.setIncludeFlags(0xFFFF);
@@ -169,8 +201,14 @@ auto main() -> int
         {
             for (const auto& end : to)
             {
-                const float yalms = mesh != nullptr ? measure(query, filter, find(query, filter, start), find(query, filter, end)) : -2.0f;
-                std::printf("%.0f ", yalms);
+                std::string passed;
+                float       yalms = -2.0f;
+                if (mesh != nullptr)
+                {
+                    yalms = measure(query, filter, find(query, filter, start), find(query, filter, end), shut, passed);
+                }
+
+                std::printf("%.0f%s ", yalms, passed.c_str());
             }
 
             std::printf("\n");

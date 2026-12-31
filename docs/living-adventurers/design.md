@@ -54,8 +54,11 @@ Both are chosen when an adventurer is created, and then kept:
 | Sociability | Friendlier lines |
 
 Each job has its own level and progresses through normal EXP. An adventurer changes job when that
-helps, for example to heal a party without a healer. It keeps its job if the other one is too low
-for the player's level. Unlike a player, it does not need a Mog House for this.
+helps. Unlike a player, it does not need a Mog House for this.
+
+In your party they fill what is missing, in this order: a healer, someone in front, a black mage from
+four members up, and a second healer from five up. They bring that job at the level of their best one,
+but not above yours. This is a deliberate shortcut: without it, a full party often had no healer.
 
 ## Knowing the world
 
@@ -91,8 +94,9 @@ A chocobo or mount is shown only in zones that allow one. When nobody can see th
 database row that moves on after the time each part takes.
 
 Zone data does not say that a cliff or a locked gate splits a zone. `walks.lua` holds the walking
-distance from each way in to each exit, measured on the navmeshes. Three exits with a key item or a
-one-way drop are listed by hand in `travel.lua`, so other mission locks may still be missing.
+distance from each way in to each exit, measured on the navmeshes, and which locked door a walk passes.
+`travel.lua` knows what opens each door. Nobody is sent through a door they cannot open, and unseen
+trips avoid them too. If you ask for such a place, they say what you still need.
 
 They move as fast as a real player: 5 yalms per second, 8 when riding, and a little faster when they
 fall behind you. Cutscenes that start on entering a zone are skipped at once.
@@ -106,11 +110,16 @@ delay and how well the job knows that weapon.
 **Best** means the highest points among items that:
 
 - the job can wear at its level
-- come from a known monster, shop or quest that its level can manage.
+- come from a known monster, shop, guild, quest, battlefield, chest, casket or craft that its level can
+  manage.
 
-Items that can only be crafted do not count, because nobody can go and get them. If someone carries
-one and it is better, it is still worn. Loot from battlefields, chests and scripted monsters is not
-in the list either.
+| Way | What they do |
+|---|---|
+| Shop, guild, common monster | Get it themselves |
+| Quest | Do it themselves if it is one of the 23 in `quest_steps.lua`. Tell you about the others |
+| Craft | Make it, or ask on the notice board |
+| Chest | Tell you, and offer to farm the key together |
+| Battlefield, casket, rare monster | Tell you |
 
 What they do with it:
 
@@ -120,7 +129,25 @@ What they do with it:
 - They sell what they have outgrown when they visit a shop.
 - Alone they take all loot. In your party they leave anything that suits you.
 
-Quests are only suggested to you. They do not do quests for gear yet.
+## Crafting
+
+Everyone has a favourite craft. The rules are in `crafting.lua` and `work.lua`.
+
+- **Getting better.** They pick a cheap recipe a bit above their skill, buy or hunt what it takes, and
+  make a few. Their success rate is at least 95%. In a city they pass the guild's rank test by themselves.
+- **Crystals** come from monsters, so what they have decides what they can make.
+- **The notice board.** Whoever lacks something puts it there. Others with a spare one, or the skill to
+  make it, hand it over and get paid. If you asked, it comes to your delivery box.
+- **For you.** Ask "can you make me an ash lumber?" They list what they need, take it in a trade, make it
+  and hand it over. If it is beyond their skill, they pass it on to someone who can.
+- **Teaching.** Ask "teach me cooking". They say what to make next, where everything is sold, and offer
+  to help gather it.
+
+Two rules differ from the original game, for everyone:
+
+- A failed craft gives back all ingredients. Only the crystal is used up (`CRAFT_RETURN_MATERIALS`).
+- 1 in 10 successful crafts is a critical success (`CRAFT_CRITICAL_CHANCE`). Things you use up give extra
+  ones. Gear gets a small bonus on a stat, with the augments the game already has.
 
 ## Talking
 
@@ -130,11 +157,20 @@ one in your party, then the closest within 20 yalms.
 | You say | They do |
 |---|---|
 | "how do I get to Kazham?" | Explain your fastest way, and a faster one you could unlock |
+| "any quest for me?", or a quest by name | Say who gives it, what they want, and the reward |
 | "where can I get a scale mail?" | Say who sells or drops it, or which quest gives it |
 | "what gear should I upgrade?" | Name your three biggest upgrades |
 | "how do airships work?" | Explain that way to travel |
 | "farm" | Suggest a monster to hunt together |
+| "can you make me an ash lumber?" | Make it, or find someone who can |
+| "teach me cooking" | Say what to make next |
+| "be my friend", "where are my friends?" | Remember you, or list them |
+| "join me" | Join your party |
 | "yes", "no", "stop" | Answer an offer, or end a plan |
+
+**Spelling mistakes are fine.** `words.lua` counts how many letters are wrong, missing, extra or swapped,
+and allows more of them in longer words. Common English words are never taken for a mistake, so "hear" is
+not "gear". When in doubt they ask "Do you mean Baghnakhs?".
 
 In your party they also start by themselves, at most every 90 seconds and once per item:
 
@@ -153,12 +189,28 @@ you lack.
 | Situation | What it does |
 |---|---|
 | In your party | Follows, joins your fights, heals, rests |
-| You are idle for 3 to 6 minutes | Says goodbye, leaves the party, does its own errand |
+| You are idle for 5 to 10 minutes | Says goodbye, leaves the party, does its own errand |
 | You are in another zone for 30 seconds | The same |
 | You agreed to travel or farm together | Follows you to other zones for up to an hour |
-| On its own | Gets better gear, hunts or explores, and chooses again every 10 minutes |
+| On its own | Gets better gear, hunts, explores or crafts, and chooses again every 10 minutes |
+| It loses a fight | Leaves that monster alone and picks easier ones for 15 minutes. After three losses it tries another zone |
 
 All of this is fixed rules. It uses no AI model and no tokens.
+
+## Who lives there
+
+There are 150 (`ADVENTURER_COUNT`): 34 special ones and 116 others, all in `people.lua`. They are created
+one at a time while you play the first time.
+
+- **Special ones** have a fixed personality and a home, for example Saltbeard in Valkurm Dunes. You meet
+  them there first. After that they travel too, and come home 4 times in 10.
+- **At most 12 per zone** (`ADVENTURERS_PER_ZONE`). Those in your party do not count.
+- **Everyone moves on.** Every 15 to 60 minutes they go to another hunting ground or city that suits their
+  level. One level takes 4 hours plus 24 minutes per level they have, about as fast as someone who plays
+  three hours a day. When you meet, they also have the gil, craft skill and gear for that time.
+- **Friends** wait for you: they get at most 2 levels ahead of you. Call them with `/tell Name come` or
+  `!call Name`, wherever they are. `!friends` lists them.
+- They greet you by how long it has been.
 
 ## Revive in place
 
@@ -231,8 +283,9 @@ result. For an adventurer we skip the part between them:
 3. Do the real work: defeat the monster, or collect and trade the items.
 4. Return, finish the last event, and receive the real reward.
 
-The correct option differs per quest, so each supported quest needs a short recipe. Start with a
-few simple ones. If a step fails, the adventurer drops the quest instead of getting stuck.
+The correct option differs per quest, so each supported quest has a short recipe in `quest_steps.lua`. All
+23 were found by trying the 164 gear quests with their own scripts. If a step fails, the adventurer drops
+the quest instead of getting stuck.
 
 There are two ways to help each other:
 
@@ -263,10 +316,8 @@ Rules:
 
 | Table | Holds |
 |---|---|
-| `adventurers` | Character ID, personality, routine, home, random seed, last seen time |
-| `adventurer_goals` | Current goal, step and progress |
-| `adventurer_bonds` | Friendship with each player, and when they last met |
-| `adventurer_memories` | Short events with a date and importance |
+| `adventurers` | Character ID, personality, errand, trip, home, when last seen |
+| `adventurer_bonds` | For each player: friend or not, times met, trust, when last met |
 
 Levels, items and quest progress stay in the normal character tables.
 
@@ -285,7 +336,7 @@ All zones share one main thread, which updates every 0.4 seconds. Slow work ther
 whole world.
 
 - Adventurers only run in zones with a player.
-- Start with 1, then a limit of 10 per zone.
+- At most 12 per zone.
 - Each one makes about one decision per second, spread out so they do not all think at once.
 - Slow work, such as AI replies, never runs on the main thread.
 - Log the average and worst time spent on adventurers from the first milestone.

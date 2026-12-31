@@ -2,6 +2,7 @@
 -- What adventurers know about getting around: every way to travel, and which one is fastest for someone.
 -- The unlocks, prices and places come from the scripts of each travel system.
 -----------------------------------
+require('scripts/globals/adventurers/words')
 require('scripts/globals/conquest')
 require('scripts/globals/homepoint')
 require('scripts/globals/maws')
@@ -16,6 +17,7 @@ xi.adventurers = xi.adventurers or {}
 xi.adventurers.travel = xi.adventurers.travel or {}
 
 local travel = xi.adventurers.travel
+local words  = xi.adventurers.words
 
 local walkSpeed  = 5   -- Yalms per second
 local rideSpeed  = 8
@@ -116,7 +118,7 @@ travel.methods =
 travel.explain = function(text)
     for _, method in ipairs(travel.methods) do
         for _, word in ipairs(method[1]) do
-            if string.find(text, word, 1, true) then
+            if words.says(text, { word }) then
                 return method[2]
             end
         end
@@ -161,46 +163,56 @@ local nicknames =
     ['adoulin'    ] = xi.zone.WESTERN_ADOULIN,
 }
 
--- Only small letters, digits and single spaces, so that spelling matters less
-travel.simplify = function(text)
-    text = string.gsub(string.lower(text), '\'', '')
-    return (string.gsub(string.gsub(text, '[^%w]+', ' '), '^%s*(.-)%s*$', '%1'))
-end
-
 local smallWords = set{ 'of', 'the', 'de' }
 local zoneNames
-local zonesByName
+local zoneIndex
+
+local vague = set{ 'castle', 'temple', 'dynamis', 'abyssea', 'cloister', 'eastern', 'western', 'northern', 'southern', 'throne', 'chamber', 'outpost', 'residential' }
 
 local function loadZoneNames()
-    zoneNames   = {}
-    zonesByName = {}
+    zoneNames = {}
+    local names = {}
+    local short = {}
     for key, zone in pairs(xi.zone) do
-        local words = {}
+        local parts = {}
         for word in string.gmatch(string.lower(key), '[^_]+') do
-            local first = #words == 0 or not smallWords[word]
-            table.insert(words, first and string.gsub(word, '^%l', string.upper) or word)
+            local first = #parts == 0 or not smallWords[word]
+            table.insert(parts, first and string.gsub(word, '^%l', string.upper) or word)
         end
 
-        if #words > 1 and words[#words] == 'S' then
-            words[#words] = '[S]'
+        if #parts > 1 and parts[#parts] == 'S' then
+            parts[#parts] = '[S]'
         end
 
-        zoneNames[zone] = spelling[zone] or table.concat(words, ' ')
-        table.insert(zonesByName, { travel.simplify(zoneNames[zone]), zone })
+        zoneNames[zone] = spelling[zone] or table.concat(parts, ' ')
+        table.insert(names, { zoneNames[zone], zone })
+
+        -- One telling word is enough, such as "Valkurm" or "Garlaige"
+        local first = string.match(words.simplify(zoneNames[zone]), '^%a+')
+        if
+            first and
+            #first >= 6 and
+            parts[#parts] ~= '[S]' and
+            not vague[first]
+        then
+            table.insert(short, { first, zone })
+        end
     end
+
+    -- Several zones can share a word, and pairs has no fixed order
+    table.sort(short, function(a, b)
+        return a[2] < b[2]
+    end)
 
     for name, zone in pairs(nicknames) do
-        table.insert(zonesByName, { name, zone })
+        table.insert(names, { name, zone })
     end
 
-    -- Longest first, so that "Port Jeuno" wins over "Jeuno"
-    table.sort(zonesByName, function(a, b)
-        if #a[1] == #b[1] then
-            return a[1] < b[1]
-        end
+    for _, entry in ipairs(short) do
+        table.insert(names, entry)
+    end
 
-        return #a[1] > #b[1]
-    end)
+    zoneIndex = words.index(names)
 end
 
 travel.zoneName = function(zone)
@@ -211,35 +223,13 @@ travel.zoneName = function(zone)
     return zoneNames[zone] or 'somewhere'
 end
 
--- The zone somebody mentions, or nil
+-- The zone somebody mentions and how sure that is, see words.find
 travel.findZone = function(text)
-    if not zonesByName then
+    if not zoneIndex then
         loadZoneNames()
     end
 
-    local padded = string.format(' %s ', travel.simplify(text))
-    for _, entry in ipairs(zonesByName) do
-        if
-            #entry[1] > 2 and
-            string.find(padded, string.format(' %s ', entry[1]), 1, true)
-        then
-            return entry[2]
-        end
-    end
-
-    -- One telling word is enough, such as "Valkurm" or "Garlaige"
-    for _, entry in ipairs(zonesByName) do
-        local word = string.match(entry[1], '^%a+')
-        if
-            word and
-            #word >= 6 and
-            not string.find(entry[1], ' s$') and
-            string.find(padded, string.format(' %s ', word), 1, true) and
-            not set{ 'castle', 'temple', 'dynamis', 'abyssea', 'cloister', 'eastern', 'western', 'northern', 'southern', 'throne', 'chamber' }[word]
-        then
-            return entry[2]
-        end
-    end
+    return words.find(text, zoneIndex)
 end
 
 -----------------------------------
@@ -443,27 +433,135 @@ local function exitsOf(zone)
     return exitsByZone[zone]
 end
 
--- Exits that can only be used the other way: [from] = { [to] = true }
+-- Exits that can only be used the other way: { from, to }
 local oneWay =
 {
-    [xi.zone.JUGNER_FOREST] = { [xi.zone.KING_RANPERRES_TOMB] = true },
+    { xi.zone.JUGNER_FOREST, xi.zone.KING_RANPERRES_TOMB },
 }
 
--- Exits that need a key item: [from] = { [to] = key item }
+local function has(keyItem)
+    return function(traveller)
+        return traveller:hasKeyItem(keyItem)
+    end
+end
+
+local function carries(item)
+    return function(traveller)
+        return traveller:hasItem(item)
+    end
+end
+
+local function finished(log, mission)
+    return function(traveller)
+        return traveller:hasCompletedMission(log, mission)
+    end
+end
+
+local function never()
+    return false
+end
+
+local function hasQuadavSet(traveller)
+    return traveller:hasKeyItem(xi.keyItem.SILVER_BELL) and
+        traveller:hasKeyItem(xi.keyItem.CORUSCANT_ROSARY) and
+        traveller:hasKeyItem(xi.keyItem.BLACK_MATINEE_NECKLACE)
+end
+
+local function isHeavy(traveller)
+    return traveller:getRace() == xi.race.GALKA or traveller:hasKeyItem(xi.keyItem.LOADSTONE)
+end
+
+-- Doors on the way that not everyone can open: { whether this traveller can, what it takes }.
+-- walks.lua says which walk passes which one. Nobody is ever sent through a door they cannot open.
+local locks =
+{
+    moon       = { has(xi.keyItem.MOONGATE_PASS), 'a Moongate Pass, from a search inside Ro\'Maeve' },
+    sky        = { has(xi.keyItem.CERULEAN_CRYSTAL), 'the Cerulean Crystal, from the Rise of the Zilart missions' },
+    orb        = { has(xi.keyItem.CRIMSON_ORB), 'the Crimson Orb, from a quest that starts with Sedal-Godjal in Davoi' },
+    torch      = { has(xi.keyItem.YAGUDO_TORCH), 'a Yagudo Torch, from the nation missions' },
+    charm      = { has(xi.keyItem.PORTAL_CHARM), 'the Portal Charm, for which you trade a rolanberry to Kupipi in Heavens Tower' },
+    rhinostery = { has(xi.keyItem.RHINOSTERY_CERTIFICATE), 'a Rhinostery Certificate, from the quest Toraimarai Turmoil in Windurst' },
+    stones     = { has(xi.keyItem.POUCH_OF_WEIGHTED_STONES), 'a Pouch of Weighted Stones, found in Garlaige Citadel, or friends to open the gate' },
+    plate      = { has(xi.keyItem.CAST_METAL_PLATE), 'a Cast Metal Plate, from someone on Mount Zhayolm' },
+    lamian     = { carries(xi.item.LAMIAN_FANG_KEY), 'a Lamian Fang Key, which the Lamiae drop' },
+    tonberry   = { carries(xi.item.UGGALEPIH_KEY), 'an Uggalepih Key, which the Tonberries drop' },
+    worship    = { finished(xi.mission.log_id.COP, xi.mission.id.cop.THE_SECRETS_OF_WORSHIP), 'the Chains of Promathia mission "The Secrets of Worship"' },
+    city       = { finished(xi.mission.log_id.COP, xi.mission.id.cop.THE_LOST_CITY), 'the Chains of Promathia mission "The Lost City"' },
+    altepa     = { never, 'someone to open that door from the inside' },
+    lanterns   = { never, 'the lanterns in there to be lit with rancor flames' },
+    quadav     = { hasQuadavSet, 'the Silver Bell, the Coruscant Rosary and the Black Matinee Necklace' },
+    weight     = { isHeavy, 'a Loadstone or a Galka, to be heavy enough for the door' },
+}
+
+-- Exits where the door is right at the zone line, so that no walk shows it: [from] = { [to] = lock }
 local gates =
 {
-    [xi.zone.ROMAEVE         ] = { [xi.zone.HALL_OF_THE_GODS] = xi.keyItem.MOONGATE_PASS    },
-    [xi.zone.HALL_OF_THE_GODS] = { [xi.zone.RUAUN_GARDENS   ] = xi.keyItem.CERULEAN_CRYSTAL },
+    [xi.zone.ROMAEVE         ] = { [xi.zone.HALL_OF_THE_GODS] = 'moon' },
+    [xi.zone.HALL_OF_THE_GODS] = { [xi.zone.RUAUN_GARDENS   ] = 'sky'  },
 }
 
-local function isOpen(traveller, from, to, everything)
-    if oneWay[from] and oneWay[from][to] then
-        return false
+-- Whether every walk to this neighbour passes a locked door
+local function isLockedOff(zone, to)
+    local passes = false
+    for _, exit in ipairs(AdventurerAtlas.exits(zone)) do
+        for _, entrance in ipairs(exit.to == to and walks[zone] or {}) do
+            local yalms = entrance[4][exit.exit] or -1
+
+            -- Right next to the exit is where someone comes out of it
+            if yalms >= 10 then
+                if not entrance[5] or not entrance[5][exit.exit] then
+                    return false
+                end
+
+                passes = true
+            end
+        end
     end
 
-    local key = gates[from] and gates[from][to]
+    return passes
+end
 
-    return everything or not key or traveller:hasKeyItem(key)
+-- The server's own routes only know the zone lines, so tell it which ones not to use
+travel.start = function()
+    for _, exit in ipairs(oneWay) do
+        AdventurerAtlas.block(exit[1], exit[2])
+    end
+
+    for from, exits in pairs(gates) do
+        for to, _ in pairs(exits) do
+            AdventurerAtlas.block(from, to)
+        end
+    end
+
+    for zone, _ in pairs(walks) do
+        for _, exit in ipairs(AdventurerAtlas.exits(zone)) do
+            if isLockedOff(zone, exit.to) then
+                AdventurerAtlas.block(zone, exit.to)
+            end
+        end
+    end
+end
+
+-- The lock on the way from a node to an exit that stops this traveller, or nil
+local function lockTo(traveller, node, exit)
+    local lock = gates[node.zone] and gates[node.zone][exit.to]
+    if not lock and node.entrance and node.entrance[5] then
+        lock = node.entrance[5][exit.exit]
+    end
+
+    if lock and not locks[lock][1](traveller) then
+        return lock
+    end
+end
+
+local function isOneWay(from, to)
+    for _, exit in ipairs(oneWay) do
+        if exit[1] == from and exit[2] == to then
+            return true
+        end
+    end
+
+    return false
 end
 
 local function away(a, b)
@@ -521,7 +619,8 @@ local function walkTo(node, exit)
 end
 
 -- mode.basic:      only zone lines and ships, whoever asks
--- mode.everything: as if every crystal, book, pass and license were unlocked
+-- mode.everything: as if every crystal, book, pass and license were unlocked. Locked doors stay locked.
+-- mode.anyDoor:    also through locked doors, to find out what someone is missing
 -- Returns { legs, seconds, gil }, or nil if there is no way there
 travel.plan = function(traveller, from, pos, to, mode)
     mode = mode or {}
@@ -550,7 +649,7 @@ travel.plan = function(traveller, from, pos, to, mode)
         end
     end
 
-    local function reach(node, link, rides, yalms)
+    local function reach(node, link, rides, yalms, lock)
         local walk    = yalms or (link.start and away(node.pos, link.start)) or 0
         local speed   = node.rides and rideSpeed or walkSpeed
         local cost    = walk / speed + link.seconds + zoneChange
@@ -558,7 +657,7 @@ travel.plan = function(traveller, from, pos, to, mode)
         local weight  = node.weight + cost + (link.locked or 0) * unlockTime
         local gil     = node.gil + (link.gil or 0)
         if gil <= purse then
-            add({ zone = link.to, pos = link.arrival, seconds = seconds, weight = weight, gil = gil, rides = rides, previous = node, link = link, cost = cost })
+            add({ zone = link.to, pos = link.arrival, seconds = seconds, weight = weight, gil = gil, rides = rides, previous = node, link = link, cost = cost, lock = lock })
         end
     end
 
@@ -588,6 +687,7 @@ travel.plan = function(traveller, from, pos, to, mode)
                     arrival = node.pos,
                     seconds = node.cost,
                     rides   = node.previous.rides,
+                    lock    = node.lock,
                 })
                 node = node.previous
             end
@@ -598,9 +698,10 @@ travel.plan = function(traveller, from, pos, to, mode)
         if not done[node.rides][node.part] then
             done[node.rides][node.part] = true
             for _, exit in ipairs(exitsOf(node.zone)) do
-                local yalms = isOpen(traveller, node.zone, exit.to, mode.everything) and walkTo(node, exit)
+                local lock  = lockTo(traveller, node, exit)
+                local yalms = not isOneWay(node.zone, exit.to) and (mode.anyDoor or not lock) and walkTo(node, exit)
                 if yalms then
-                    reach(node, exit, node.rides and AdventurerAtlas.canRide(exit.to), yalms)
+                    reach(node, exit, node.rides and AdventurerAtlas.canRide(exit.to), yalms, lock)
                 end
             end
 
@@ -660,6 +761,17 @@ end
 travel.minutes = function(trip)
     local minutes = math.max(1, math.ceil(trip.seconds / 60))
     return string.format('%u minute%s', minutes, minutes == 1 and '' or 's')
+end
+
+-- What someone still needs to get into a zone, or nil if no door is in the way
+travel.missing = function(traveller, to)
+    local pos  = traveller:getPos()
+    local trip = travel.plan(traveller, traveller:getZoneID(), { pos.x, pos.y, pos.z }, to, { basic = true, anyDoor = true })
+    for _, leg in ipairs(trip and trip.legs or {}) do
+        if leg.lock then
+            return locks[leg.lock][2]
+        end
+    end
 end
 
 -- The place next to a zone, right where its zone line is: { zone, x, y, z, rotation }. Also how many zones away it is.

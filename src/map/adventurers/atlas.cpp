@@ -53,6 +53,7 @@ struct Spawns
 
 std::map<xi::ZoneId, xi::data::ZoneSettings> gSettings;
 std::map<xi::ZoneId, Spawns>                 gSpawns;
+std::set<std::pair<xi::ZoneId, xi::ZoneId>>  gBlocked;
 
 auto settingsOf(const xi::ZoneId zoneId) -> const xi::data::ZoneSettings&
 {
@@ -124,6 +125,11 @@ auto search(const xi::ZoneId from, FnRef<bool(xi::ZoneId)> wanted, std::map<xi::
 
         for (const auto& exit : settingsOf(zoneId).ZoneLines)
         {
+            if (gBlocked.contains({ zoneId, exit.DestinationZone }))
+            {
+                continue;
+            }
+
             // Mog House doors lead back to the same zone, so those are skipped as already reached
             if (reached.emplace(exit.DestinationZone, Step{ .previous = zoneId, .exit = exit }).second)
             {
@@ -191,6 +197,42 @@ auto findHuntingGround(const xi::ZoneId from, const uint8 level) -> Maybe<xi::Zo
             return isHuntingGround(zoneId, level);
         },
         reached);
+}
+
+auto huntingGrounds(const xi::ZoneId from, const uint8 level, const uint8 count) -> std::vector<xi::ZoneId>
+{
+    std::map<xi::ZoneId, Step> reached;
+    std::vector<xi::ZoneId>    found;
+    std::ignore = search(
+        from,
+        [&](const xi::ZoneId zoneId)
+        {
+            if (isHuntingGround(zoneId, level))
+            {
+                found.push_back(zoneId);
+            }
+
+            return found.size() >= count;
+        },
+        reached);
+    return found;
+}
+
+auto findCity(const xi::ZoneId from) -> Maybe<xi::ZoneId>
+{
+    std::map<xi::ZoneId, Step> reached;
+    return search(
+        from,
+        [&](const xi::ZoneId zoneId)
+        {
+            return zoneId != from && (settingsOf(zoneId).Type & xi::ZoneType::City) != xi::ZoneType::Unknown;
+        },
+        reached);
+}
+
+void block(const xi::ZoneId from, const xi::ZoneId to)
+{
+    gBlocked.emplace(from, to);
 }
 
 auto findMonster(const xi::ZoneId from, const std::string& name) -> Maybe<xi::ZoneId>

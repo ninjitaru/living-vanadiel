@@ -1,12 +1,14 @@
 -----------------------------------
 -- What adventurers know about equipment: what is best for someone right now, and how to get it.
--- "Best" is the highest score among items with a known drop, shop or quest that their level can manage.
--- Crafted items count as an upgrade if someone has one, but nobody is sent out to get them.
+-- "Best" is the highest score among items with a known way to get them that their level can manage: a monster, shop,
+-- guild, quest, battlefield, chest or craft.
 -----------------------------------
 require('scripts/globals/adventurers/travel')
+require('scripts/globals/adventurers/words')
 -----------------------------------
 local sources = require('scripts/globals/adventurers/gear_sources')
 local travel  = xi.adventurers.travel
+local words   = xi.adventurers.words
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
@@ -285,7 +287,19 @@ end
 -- Ways to get an item
 -----------------------------------
 
--- The ways that someone of this level can manage, easiest first: { kind, zone, ... }
+gear.craftNames =
+{
+    ['Wood'   ] = 'Woodworking',
+    ['Smith'  ] = 'Smithing',
+    ['Gold'   ] = 'Goldsmithing',
+    ['Cloth'  ] = 'Clothcraft',
+    ['Leather'] = 'Leathercraft',
+    ['Bone'   ] = 'Bonecraft',
+    ['Alchemy'] = 'Alchemy',
+    ['Cook'   ] = 'Cooking',
+}
+
+-- The ways that someone of this level can manage, easiest first: { kind, zone, ... }. A craft has no zone.
 gear.ways = function(someone, itemId)
     local source = sources[itemId]
     local level  = someone:getMainLvl()
@@ -299,6 +313,10 @@ gear.ways = function(someone, itemId)
         if shop[1] < 1000000 then
             table.insert(ways, { kind = 'shop', price = shop[1], zone = shop[2], npc = shop[3], x = shop[4], y = shop[5], z = shop[6] })
         end
+    end
+
+    for _, shop in ipairs(source.guilds or {}) do
+        table.insert(ways, { kind = 'guild', price = shop[1], zone = shop[2], npc = shop[3], x = shop[4], y = shop[5], z = shop[6] })
     end
 
     for _, drop in ipairs(source.drops or {}) do
@@ -318,8 +336,27 @@ gear.ways = function(someone, itemId)
             not utils.contains(itemId, quest[8]) and
             someone:getQuestStatus(quest[1], quest[2]) ~= xi.questStatus.QUEST_COMPLETED
         then
-            table.insert(ways, { kind = 'quest', log = quest[1], quest = quest[2], title = quest[3], npc = quest[4], zone = quest[5], fame = quest[6], trades = quest[8] })
+            table.insert(ways, { kind = 'quest', log = quest[1], quest = quest[2], title = quest[3], npc = quest[4], zone = quest[5], fame = quest[6], trades = quest[8], counts = quest[9] or {} })
         end
+    end
+
+    -- { kind, skill needed }. Someone else may be able to make it.
+    if source.craft then
+        table.insert(ways, { kind = 'craft', craft = source.craft[1], skill = source.craft[2] })
+    end
+
+    for _, battle in ipairs(source.battles or {}) do
+        if battle[3] <= level then
+            table.insert(ways, { kind = 'battle', zone = battle[1], title = battle[2], limit = battle[3], players = battle[4], entry = battle[5], pass = battle[6], chance = battle[7] })
+        end
+    end
+
+    for _, chest in ipairs(source.chests or {}) do
+        table.insert(ways, { kind = 'chest', zone = chest[1], chest = chest[2], key = chest[3], chance = chest[4] })
+    end
+
+    for _, casket in ipairs(source.caskets or {}) do
+        table.insert(ways, { kind = 'casket', zone = casket[1], chance = casket[2] })
     end
 
     return ways
@@ -328,7 +365,19 @@ end
 gear.itemName = function(itemId)
     local item = GetReadOnlyItem(itemId)
     local name = item and string.gsub(item:getName(), '_', ' ') or 'thing'
+
+    -- "Ash lumber" is enough for a piece of it
+    if not infoOf(itemId) then
+        name = string.gsub(name, '^%l+ of ', '')
+    end
+
     return (string.gsub(string.gsub(name, '^%l', string.upper), ' %l', string.upper))
+end
+
+-- "a Dagger", "an Ash Lumber"
+gear.oneOf = function(itemId)
+    local name = gear.itemName(itemId)
+    return string.format('%s %s', string.find(name, '^[AEIOU]') and 'an' or 'a', name)
 end
 
 local function pretty(name)
@@ -339,14 +388,63 @@ local function pretty(name)
     return (string.gsub(name, '_', ' '))
 end
 
-gear.describeWay = function(someone, way)
-    local zone = travel.zoneName(way.zone)
-    if way.kind == 'shop' then
+-- "about 1 time in 20"
+local function oddsOf(chance)
+    if chance >= 60 then
+        return 'almost every time'
+    end
+
+    return string.format('about 1 time in %u', math.max(2, math.floor(100 / chance + 0.5)))
+end
+
+local function describeBattle(way, zone)
+    local limit = way.limit > 0 and string.format('level limit %u, ', way.limit) or ''
+    local text  = string.format('It is a reward of the battle "%s" in %s (%sup to %u people), %s.', way.title, zone, limit, way.players, oddsOf(way.chance))
+    if way.entry > 0 then
+        return string.format('%s Trade %s to get in. Shami in Port Jeuno has those for beastmen\'s seals.', text, gear.oneOf(way.entry))
+    elseif way.pass > 0 then
+        return string.format('%s You need a special pass to get in.', text)
+    end
+
+    return text
+end
+
+local describe =
+{
+    ['shop'] = function(someone, way, zone)
         return string.format('%s sells it in %s for about %u gil.', pretty(way.npc), zone, way.price)
-    elseif way.kind == 'drop' then
+    end,
+
+    ['guild'] = function(someone, way, zone)
+        return string.format('The guild shop of %s in %s sells it for about %u gil. Guilds close at night and on holidays.', pretty(way.npc), zone, way.price)
+    end,
+
+    ['drop'] = function(someone, way, zone)
         local what = way.notorious and 'a rare one, so be patient' or string.format('level %u to %u', way.lowest, way.highest)
-        local odds = way.chance >= 60 and 'almost every time' or string.format('about 1 time in %u', math.max(2, math.floor(100 / way.chance + 0.5)))
-        return string.format('%s drops it in %s (%s), %s.', pretty(way.monster), zone, what, odds)
+        return string.format('%s drops it in %s (%s), %s.', pretty(way.monster), zone, what, oddsOf(way.chance))
+    end,
+
+    ['craft'] = function(someone, way)
+        return string.format('It is made with %s, level %u.', gear.craftNames[way.craft], way.skill)
+    end,
+
+    ['battle'] = function(someone, way, zone)
+        return describeBattle(way, zone)
+    end,
+
+    ['chest'] = function(someone, way, zone)
+        return string.format('It can be in a treasure %s in %s, %s. The monsters there drop the %s.', way.chest, zone, oddsOf(way.chance), gear.itemName(way.key))
+    end,
+
+    ['casket'] = function(someone, way, zone)
+        return string.format('Monsters in %s sometimes leave a casket behind, and it can be in there, %s.', zone, oddsOf(way.chance))
+    end,
+}
+
+gear.describeWay = function(someone, way)
+    local zone = way.zone and travel.zoneName(way.zone)
+    if describe[way.kind] then
+        return describe[way.kind](someone, way, zone)
     end
 
     local text = string.format('It is the reward for the quest "%s". Talk to %s in %s.', way.title, pretty(way.npc), zone)
@@ -549,8 +647,8 @@ gear.findGift = function(adventurer, player, refused)
     end
 end
 
--- Inventory slots of what it can sell: no use to it now, and equipment only once outgrown
-gear.findJunk = function(adventurer)
+-- Inventory slots of what it can sell: no use to it now, and equipment only once outgrown. keep(item) spares more.
+gear.findJunk = function(adventurer, keep)
     local junk = {}
     for _, item in ipairs(adventurer:getItems()) do
         local itemId = item:getID()
@@ -559,6 +657,7 @@ gear.findJunk = function(adventurer)
         if
             item:getSlotID() > 0 and
             not useful and
+            not keep(itemId) and
             not isWorn(adventurer, item)
         then
             table.insert(junk, item:getSlotID())
@@ -568,12 +667,61 @@ gear.findJunk = function(adventurer)
     return junk
 end
 
+-- How many it has that it does not wear
+gear.spare = function(someone, itemId)
+    local count = someone:getItemCount(itemId)
+    for slot = 0, xi.MAX_SLOTID do
+        if someone:getEquipID(slot) == itemId then
+            count = count - 1
+        end
+    end
+
+    return math.max(count, 0)
+end
+
 -----------------------------------
 -- What an adventurer can get by itself
 -----------------------------------
 
+-- How much work a way is for an adventurer on its own, or nil if it is not up to that
+gear.effort = function(adventurer, way)
+    if way.kind == 'shop' and way.price <= adventurer:getGil() then
+        return 5
+    elseif way.kind == 'guild' and way.price * 1.5 <= adventurer:getGil() then
+        return 8
+    elseif
+        way.kind == 'drop' and
+        not way.notorious and
+        way.chance >= 1 and
+        way.highest <= adventurer:getMainLvl() + 1
+    then
+        return 5 + 100 / way.chance
+    end
+end
+
+-- The way to an item that is the least work, with the trip there: way, effort
+gear.easiestWay = function(adventurer, itemId)
+    local best
+    local least
+    for _, way in ipairs(gear.ways(adventurer, itemId)) do
+        local effort = gear.effort(adventurer, way)
+        if effort then
+            local legs = #AdventurerAtlas.findRoute(adventurer:getZoneID(), way.zone)
+            local near = way.zone == adventurer:getZoneID() or legs > 0
+            effort     = effort + legs * 3
+            if near and (not least or effort < least) then
+                best  = way
+                least = effort
+            end
+        end
+    end
+
+    return best, least
+end
+
 -- The upgrade worth the most for the effort: { item, slot, way }. failed holds items it gave up on.
-gear.chooseErrand = function(adventurer, failed, now)
+-- special(way, item) tells the effort of quests and crafts.
+gear.chooseErrand = function(adventurer, failed, now, special)
     local best
     local bestValue = 0
     for _, slot in ipairs(gear.slots) do
@@ -583,27 +731,19 @@ gear.chooseErrand = function(adventurer, failed, now)
                 break
             end
 
-            for _, way in ipairs(upgrade.ways) do
-                local effort
-                if way.kind == 'shop' and way.price <= adventurer:getGil() then
-                    effort = 5
-                elseif
-                    way.kind == 'drop' and
-                    not way.notorious and
-                    way.chance >= 1 and
-                    way.highest <= adventurer:getMainLvl() + 1
-                then
-                    effort = 5 + 100 / way.chance
+            if (failed[upgrade.item] or 0) <= now then
+                local way, effort = gear.easiestWay(adventurer, upgrade.item)
+                for _, other in ipairs(upgrade.ways) do
+                    local work = special(other, upgrade.item)
+                    if work and (not effort or work < effort) then
+                        way    = other
+                        effort = work
+                    end
                 end
 
-                if effort and (failed[upgrade.item] or 0) <= now then
-                    local legs  = #AdventurerAtlas.findRoute(adventurer:getZoneID(), way.zone)
-                    local there = way.zone == adventurer:getZoneID() or legs > 0
-                    local value = upgrade.gain / (effort + legs * 3)
-                    if there and value > bestValue then
-                        best      = { item = upgrade.item, slot = slot, way = way }
-                        bestValue = value
-                    end
+                if way and upgrade.gain / effort > bestValue then
+                    best      = { item = upgrade.item, slot = slot, way = way }
+                    bestValue = upgrade.gain / effort
                 end
             end
         end
@@ -616,31 +756,56 @@ end
 -- Items people ask about
 -----------------------------------
 
-local itemsByName
+local itemIndex
 
--- The equipment somebody mentions, or nil
+-- The item somebody mentions and how sure that is, see words.find
 gear.findItem = function(text)
-    if not itemsByName then
-        itemsByName = {}
+    if not itemIndex then
+        local names = {}
         for itemId, _ in pairs(sources) do
-            table.insert(itemsByName, { travel.simplify(gear.itemName(itemId)), itemId })
+            table.insert(names, { gear.itemName(itemId), itemId })
         end
 
-        table.sort(itemsByName, function(a, b)
-            if #a[1] == #b[1] then
+        -- Some items share a name, and pairs has no fixed order. The one people wear comes first.
+        table.sort(names, function(a, b)
+            local first  = infoOf(a[2]) and 0 or 1
+            local second = infoOf(b[2]) and 0 or 1
+            if first == second then
                 return a[2] < b[2]
             end
 
-            return #a[1] > #b[1]
+            return first < second
         end)
+
+        itemIndex = words.index(names)
     end
 
-    local padded = string.format(' %s ', travel.simplify(text))
-    for _, entry in ipairs(itemsByName) do
-        if string.find(padded, string.format(' %s ', entry[1]), 1, true) then
-            return entry[2]
+    return words.find(text, itemIndex)
+end
+
+-- Every quest that gives equipment, to find one by its title
+local questIndex
+
+-- { log, id, title, npc, zone, fame, level, trades, counts } and the items it gives, or nil
+gear.findQuest = function(text)
+    if not questIndex then
+        local rewards = {}
+        local names   = {}
+        for itemId, source in pairs(sources) do
+            for _, quest in ipairs(source.quests or {}) do
+                if not rewards[quest[3]] then
+                    rewards[quest[3]] = { quest = quest, items = {} }
+                    table.insert(names, { quest[3], rewards[quest[3]] })
+                end
+
+                table.insert(rewards[quest[3]].items, itemId)
+            end
         end
+
+        questIndex = words.index(names)
     end
+
+    return words.find(text, questIndex)
 end
 
 return gear

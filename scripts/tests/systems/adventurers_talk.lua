@@ -125,6 +125,11 @@ describe('Adventurers listen and talk', function()
 
     after_each(function()
         DeleteAdventurer(adventurerId)
+
+        -- Mistakes in a script only show up in the log
+        for _, line in pairs(xi.test.world:getLogs()) do
+            assert(not string.find(line, 'could not think') and not string.find(line, 'could not answer'), line)
+        end
     end)
 
     it('explain the way to a place', function()
@@ -207,7 +212,7 @@ describe('Adventurers listen and talk', function()
     end)
 
     it('give away gear that is better than what the player wears', function()
-        meet({ zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273, level = 10 })
+        meet({ zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273, level = 10, job = xi.job.RDM })
         team()
         adventurer():addItem({ id = xi.item.SCALE_MAIL, silent = true })
         adventurer():addItem({ id = xi.item.BRONZE_HARNESS, silent = true })
@@ -263,6 +268,108 @@ describe('Adventurers listen and talk', function()
         chat('what gear should i upgrade?')
         expectAnswer('For your level I would look for')
         expectAnswer(gear.itemName(gear.wishes(player)[1].item))
+    end)
+
+    it('understand a question with spelling mistakes', function()
+        inWestRonfaure()
+        chat('how do i get to valkrum dunse?')
+        expectAnswer('to Valkurm Dunes')
+    end)
+
+    it('ask again when they are not sure, and take yes for an answer', function()
+        inWestRonfaure()
+        chat('where can i find cats bagnaks')
+        expectAnswer('Do you mean Baghnakhs')
+        heard = {}
+        chat('yea')
+        expectAnswer('Baghnakhs?')
+    end)
+
+    it('advise on quests', function()
+        meet({ zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273, level = 20 })
+        chat('do you know any qeust for me?')
+        expectAnswer('quest')
+        heard = {}
+        chat('how do i do the seamstres quest?')
+        expectAnswer('The Seamstress')
+        expectAnswer('You get')
+    end)
+
+    it('advise on gear with spelling mistakes', function()
+        meet({ zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273, level = 10 })
+        chat('what geer shoud i upgarde?')
+        expectAnswer('For your level I would look for')
+    end)
+
+    it('teach a craft', function()
+        inWestRonfaure()
+        chat('can you teach me woodwrking?')
+        expectAnswer('At Woodworking 0, make')
+        expectAnswer('Say "yes"')
+    end)
+
+    it('say what is missing instead of sending someone to a locked door', function()
+        inWestRonfaure()
+        chat('how do i get to the sacrificial chamber?')
+        expectAnswer('You can not get into Sacrificial Chamber yet. You need an Uggalepih Key')
+        assert(not hears('Say "yes"'), 'Expected no shortcut to a place they can not enter')
+    end)
+
+    it('make something from what a player hands over', function()
+        inWestRonfaure()
+        adventurer():setSkillRank(xi.skill.WOODWORKING, 2)
+        adventurer():setSkillLevel(xi.skill.WOODWORKING, 300)
+        xi.test.world:setSetting('map.CRAFT_CRITICAL_CHANCE', 0)
+        adventurer():addItem({ id = xi.item.WIND_CRYSTAL, quantity = 3, silent = true })
+        chat('can you make me an ash lumbr?')
+        expectAnswer('I can make that')
+        expectAnswer('Trade me these')
+
+        player:addItem(xi.item.ASH_LOG)
+        local pos = adventurer():getPos()
+        player:setPos(pos.x, pos.y, pos.z, 0)
+        player.actions:tradeRequest(adventurer())
+        tickFor(3)
+        player.actions:tradeOffer(1, player:getItemInvSlot(xi.item.ASH_LOG, 1), xi.item.ASH_LOG, 1)
+        tickFor(1.2)
+        player.actions:tradeMake()
+        expectAnswer('That is everything')
+        assert(not player:hasItem(xi.item.ASH_LOG), 'Expected it to have the log')
+
+        expectWithin(120, 'Expected the lumber', function()
+            player.actions:tradeAccept()
+            tickFor(1.2)
+            player.actions:tradeMake()
+            return player:hasItem(xi.item.PIECE_OF_ASH_LUMBER)
+        end)
+    end)
+
+    it('become a friend who comes when called', function()
+        inWestRonfaure()
+        chat('do you want to be my freind?')
+        expectAnswer('Friends it is')
+        assert(AdventurerBody.bond(adventurerId, player:getID()).isFriend, 'Expected it to remember')
+
+        -- Far away, and nobody is with it
+        player:gotoZone(xi.zone.SOUTH_GUSTABERG)
+        tickFor(3)
+        local friends = AdventurerBody.friendsOf(player:getID())
+        assert(#friends == 1 and friends[1].name == 'Testadventurer', 'Expected it on the friend list')
+        xi.adventurers.onHearFar(adventurerId, player, 'come join me plz')
+        expectWithin(20, 'Expected it to join from far away', function()
+            return IsAdventurerOnline(adventurerId) and
+                adventurer():getZoneID() == xi.zone.SOUTH_GUSTABERG and
+                player:getPartySize() == 2
+        end)
+    end)
+
+    it('do not come when a stranger calls from far away', function()
+        inWestRonfaure()
+        player:gotoZone(xi.zone.SOUTH_GUSTABERG)
+        tickFor(3)
+        xi.adventurers.onHearFar(adventurerId, player, 'come')
+        tickFor(10)
+        assert(player:getPartySize() <= 1, 'Expected nobody to come')
     end)
 
     it('know every zone by name', function()

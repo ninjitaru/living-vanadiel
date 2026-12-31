@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Writes scripts/globals/adventurers/gear_sources.lua: every known way to get each piece of equipment.
+"""Writes scripts/globals/adventurers/gear_sources.lua: every known way to get each piece of equipment, and everything
+that recipes, quests and chests ask for. Also writes recipes.lua next to it.
 
-Reads monster drops, shop stock, quest rewards and crafting recipes. Run it again after any of those change:
+Reads monster drops, shops, guilds, quests, battlefields, chests and recipes. Run it again after any of those change:
 
     python3 tools/build_gear_sources.py
 """
@@ -14,13 +15,33 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "scripts/globals/adventurers/gear_sources.lua"
+RECIPES = ROOT / "scripts/globals/adventurers/recipes.lua"
 
 # Per item, so the file stays small. Drops are sorted by how often they fall.
 MAX_DROPS = 3
 MAX_SHOPS = 3
 MAX_QUESTS = 2
+MAX_GUILDS = 2
+MAX_BATTLES = 2
+MAX_CHESTS = 3
+MAX_CASKETS = 3
+
+# What a quest checks for in a trade
+TRADE = r"tradeHas(?:Exactly)?\(trade,\s*(.*?)\)\s*(?:then|and)"
 
 CRAFTS = ["Wood", "Smith", "Gold", "Cloth", "Leather", "Bone", "Alchemy", "Cook"]
+
+
+
+def quest_title(path, text):
+    """The title in the first comment, unless that was copied from another quest's file."""
+    title = re.search(r"^-- (?!-)(.+?)\s*$", text, re.M).group(1)
+    words = path.stem.replace("_", " ")
+    tidy = lambda name: re.sub(r"[^a-z0-9]", "", name.lower())
+    if tidy(words) in tidy(title) or tidy(title) in tidy(words):
+        return title
+
+    return words
 
 
 def read(path):
@@ -56,9 +77,17 @@ class Sources:
         self.zones = {name.lower(): value for name, value in read_enum("scripts/enum/zone.codegen.lua").items()}
         self.items = read_enum("scripts/enum/item.lua")
         self.gear = {int(row[0]) for row in rows("sql/item_equipment.sql", "item_equipment")}
+        self.recipes = [row for row in rows("sql/synth_recipes.sql", "synth_recipes") if row[1] == "0" and row[2] == "0"]
+        self.treasure = read("scripts/globals/treasure.lua")
+        # The gear, plus everything that is asked for along the way to it
+        self.wanted = set(self.gear)
+        for row in self.recipes:
+            self.wanted.update(int(value) for value in [row[11], *row[13:22]] if value != "0")
+        self.wanted.update(self.items[name] for name in re.findall(r"xi\.item\.(\w+_KEY)\b", self.treasure))
+        self.wanted.update(quest_item for quest_item in self.quest_items() if quest_item != 65535)
         self.names = {}
         for row in rows("sql/item_basic.sql", "item_basic"):
-            if int(row[0]) in self.gear:
+            if int(row[0]) in self.wanted:
                 self.names[row[2]] = int(row[0])
 
         self.rates = {
@@ -67,6 +96,14 @@ class Sources:
         }
         self.npcs = {}
         self.found = defaultdict(lambda: defaultdict(list))
+
+    def quest_items(self):
+        for path in (ROOT / "scripts/quests").glob("**/*.lua"):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for trade in re.findall(TRADE, text, re.S):
+                for name in re.findall(r"xi\.item\.(\w+)", trade):
+                    if name in self.items:
+                        yield self.items[name]
 
     def npc_position(self, zone, name):
         if zone not in self.npcs:
@@ -146,7 +183,7 @@ class Sources:
 
             for item, price in stock.findall(text):
                 item_id = self.items.get(item)
-                if item_id in self.gear:
+                if item_id in self.wanted:
                     self.found[item_id]["shops"].append((int(price), self.zones[zone], path.stem, position))
 
     def read_quests(self):
@@ -183,14 +220,14 @@ class Sources:
             if key not in quest_ids:
                 continue
 
-            title = re.search(r"^-- (?!-)(.+?)\s*$", text, re.M).group(1)
+            title = quest_title(path, text)
             fame = re.search(r"getFameLevel\([^)]*\)\s*>=\s*(\d+)", text)
             level = re.search(r"getMainLvl\(\)\s*>=\s*(\d+)", text)
-            wants = []
-            for trade in re.findall(r"tradeHas(?:Exactly)?\(trade,\s*(.*?)\)\s*(?:then|and)", text, re.S):
-                for item in re.findall(r"xi\.item\.(\w+)", trade):
-                    if item in self.items and self.items[item] not in wants:
-                        wants.append(self.items[item])
+            wants = {}
+            for trade in re.findall(TRADE, text, re.S):
+                for item, count in re.findall(r"xi\.item\.(\w+)(?:\s*,\s*(\d+))?", trade):
+                    if item in self.items:
+                        wants.setdefault(self.items[item], int(count or 1))
 
             entry = (
                 quest.group(1),
@@ -200,32 +237,144 @@ class Sources:
                 self.zones[giver.group(1).lower()],
                 int(fame.group(1)) if fame else 0,
                 int(level.group(1)) if level else 0,
-                wants[:3],
+                list(wants.items())[:3],
             )
             for item in sorted(items):
                 item_id = self.items.get(item)
                 if item_id in self.gear:
                     self.found[item_id]["quests"].append(entry)
 
-    def read_recipes(self):
-        for row in rows("sql/synth_recipes.sql", "synth_recipes"):
-            if row[1] != "0":
+    def read_guilds(self):
+        places = {path.stem: path.parent.parent.name for path in (ROOT / "scripts/zones").glob("*/npcs/*.lua")}
+        for shop, body in re.findall(r"^    \['([^']+)'\] =\n    \{(.*?)^    \},", read("scripts/data/guild_shops.lua"), re.S | re.M):
+            zone = places.get(shop) and zone_name(places[shop])
+            position = zone and self.npc_position(zone, shop)
+            if not position:
                 continue
 
+            for item, initial, most, price in re.findall(r"id = xi\.item\.(\w+),\s*initial = (\d+),\s*maxStock = (\d+),.*?buyMax = (\d+)", body):
+                item_id = self.items.get(item)
+                if item_id in self.wanted and int(initial) > 0:
+                    # The same sum as calcBuyPrice in guild_shops.lua, for a usual day
+                    discount = min(150 * int(initial) // (int(most) * 3 // 4), 100)
+                    cost = int(price) * (125 - discount) // 125
+                    self.found[item_id]["guilds"].append((cost, self.zones[zone], shop, position))
+
+    def read_battlefields(self):
+        for path in sorted((ROOT / "scripts/battlefields").glob("*/*.lua")):
+            text = path.read_text(encoding="utf-8", errors="replace")
+            zone = re.search(r"zoneId\s*=\s*xi\.zone\.(\w+)", text)
+            loot = re.search(r"^content\.loot\s*=\s*\{(.*?)^\}", text, re.S | re.M)
+            if not zone or not loot:
+                continue
+
+            title = re.search(r"^-- (?!-)(.+?)\s*$", text, re.M).group(1)
+            level = re.search(r"levelCap\s*=\s*(\d+)", text)
+            party = re.search(r"maxPlayers\s*=\s*(\d+)", text)
+            entry = re.search(r"requiredItems\s*=\s*\{\s*xi\.item\.(\w+)", text)
+            pass_needed = re.search(r"requiredKeyItems\s*=\s*\{\s*xi\.keyItem\.(\w+)", text)
+            chances = defaultdict(float)
+            for pool in re.findall(r"^    \{(.*?)^    \}", loot.group(1), re.S | re.M):
+                entries = [(item, int(weight)) for item, weight in re.findall(r"itemId\s*=\s*xi\.item\.(\w+),\s*weight\s*=\s*(\d+)", pool)]
+                total = sum(weight for _, weight in entries) or 1
+                for item, weight in entries:
+                    chances[item] = max(chances[item], weight / total * 100)
+
+            for item, chance in chances.items():
+                item_id = self.items.get(item)
+                if item_id in self.wanted and chance > 0:
+                    self.found[item_id]["battles"].append(
+                        (
+                            -chance,
+                            self.zones[zone.group(1).lower()],
+                            title,
+                            int(level.group(1)) if level else 0,
+                            int(party.group(1)) if party else 6,
+                            self.items.get(entry.group(1), 0) if entry else 0,
+                            pass_needed.group(1) if pass_needed else "",
+                        )
+                    )
+
+    def read_chests(self):
+        keys = {
+            zone: [chest, coffer]
+            for zone, chest, coffer in re.findall(
+                r"\[xi\.zone\.(\w+)\s*\] = \{ (?:xi\.item\.)?(\w+),\s*(?:xi\.item\.)?(\w+)\s*\}",
+                self.treasure.split("local keyTable")[1].split("local mapTable")[0],
+            )
+        }
+        loot = self.treasure.split("local lootTable")[1]
+        for zone, body in re.findall(r"^    \[xi\.zone\.(\w+)\] =\n    \{(.*?)^    \},", loot, re.S | re.M):
+            for kind, items in re.findall(r"\[treasureType\.(\w+)\] =\n\s+\{(.*?)^        \},", body, re.S | re.M):
+                entries = [(item, int(weight)) for item, weight in re.findall(r"\{ xi\.item\.(\w+),\s*(\d+)", items)]
+                total = sum(weight for _, weight in entries) or 1
+                key = self.items.get(keys[zone][kind == "COFFER"], 0)
+                for item, weight in entries:
+                    item_id = self.items.get(item)
+                    if item_id in self.wanted and key and weight:
+                        self.found[item_id]["chests"].append((-weight / total * 100, self.zones[zone.lower()], kind.lower(), key))
+
+        # The caskets that monsters leave behind
+        for zone, body in re.findall(
+            r"^    \[xi\.zone\.(\w+)\] =\n    \{(.*?)^    \},", read("scripts/globals/casket_loot.lua"), re.S | re.M
+        ):
+            items = re.search(r"^        items =\n\s+\{(.*?)^        \},", body, re.S | re.M)
+            entries = re.findall(r"itemId = xi\.item\.(\w+),\s*weight =\s*(\d+)", items.group(1)) if items else []
+            total = sum(int(weight) for _, weight in entries) or 1
+            for item, weight in entries:
+                item_id = self.items.get(item)
+                if item_id in self.wanted and int(weight):
+                    self.found[item_id]["caskets"].append((-int(weight) / total * 100, self.zones[zone.lower()]))
+
+    def read_recipes(self):
+        for row in self.recipes:
             skill, craft = max((int(row[3 + index]), craft) for index, craft in enumerate(CRAFTS))
             item_id = int(row[21])
-            if item_id in self.gear:
-                self.found[item_id]["craft"].append((skill, craft))
+            # A piece that is only the better version of something else counts too
+            for result in {item_id, int(row[22])}:
+                if result in self.wanted:
+                    self.found[result]["craft"].append((skill, craft))
+
+    def write_recipes(self):
+        lines = [
+            "-----------------------------------",
+            "-- Written by tools/build_gear_sources.py. Do not edit.",
+            "-- { item, amount, first better item, craft (1 is woodworking, 8 is cooking), skill, crystal, { ingredients }, content, { [craft] = skill } }",
+            "-- The last one lists the other crafts it needs.",
+            "-----------------------------------",
+            "return",
+            "{",
+        ]
+        for row in sorted(self.recipes, key=lambda recipe: int(recipe[0])):
+            skills = [int(value) for value in row[3:11]]
+            main = max(range(8), key=lambda index: (skills[index], -index))
+            others = ", ".join(f"[{index + 1}] = {skill}" for index, skill in enumerate(skills) if skill and index != main)
+            ingredients = ", ".join(value for value in row[13:21] if value != "0")
+            content = lua_string(row[30]) if row[30] != "NULL" else "nil"
+            tail = f", {{ {others} }}" if others else ""
+            if tail or content != "nil":
+                tail = f", {content}{tail}"
+            lines.append(
+                f"    {{ {row[21]}, {row[25]}, {row[22]}, {main + 1}, {skills[main]}, {row[11]}, {{ {ingredients} }}{tail} }},"
+            )
+
+        lines.append("}")
+        RECIPES.write_text("\n".join(lines) + "\n", encoding="ascii")
+        print(f"{len(self.recipes)} recipes")
 
     def write(self):
         lines = [
             "-----------------------------------",
             "-- Written by tools/build_gear_sources.py. Do not edit.",
-            "-- Every known way to get each piece of equipment.",
+            "-- Every known way to get each piece of equipment, and what recipes, quests and chests ask for.",
             "-----------------------------------",
             "-- drop:  { zone, monster, name in the zone data, lowest level, highest level, chance in percent, notorious }",
             "-- shop:  { price, zone, npc, x, y, z }",
-            "-- quest: { quest log, quest id, title, npc, zone, fame needed, level needed, { items to trade } }",
+            "-- quest: { quest log, quest id, title, npc, zone, fame needed, level needed, { items to trade }, { how many } }",
+            "-- guild: like a shop, with the usual price",
+            "-- battle: { zone, title, level limit, most players, item to trade, key item, chance in percent }",
+            "-- chest: { zone, chest or coffer, key, chance in percent }",
+            "-- casket: { zone, chance in percent }, left behind by monsters",
             "-- craft: { craft, skill }",
             "return",
             "{",
@@ -235,7 +384,11 @@ class Sources:
             parts = []
 
             drops = []
-            for notorious, chance, zone, shown, name, low, high in sorted(ways["drops"])[:MAX_DROPS]:
+            chosen = sorted(set(ways["drops"]))
+            # One that beginners can fight as well
+            easy = [drop for drop in chosen if not drop[0] and drop[1] <= -5]
+            chosen = chosen[:MAX_DROPS] + sorted(easy, key=lambda drop: (drop[6], drop[1]))[:1]
+            for notorious, chance, zone, shown, name, low, high in dict.fromkeys(chosen):
                 drops.append(
                     f"{{ {zone}, {lua_string(shown)}, {lua_string(name)}, {low}, {high}, {number(-chance)}, {str(notorious).lower()} }}"
                 )
@@ -243,7 +396,7 @@ class Sources:
                 parts.append(f"drops = {{ {', '.join(drops)} }}")
 
             shops = []
-            for price, zone, npc, position in sorted(ways["shops"], key=lambda shop: shop[:3])[:MAX_SHOPS]:
+            for price, zone, npc, position in sorted({shop[1:3]: shop for shop in ways["shops"]}.values(), key=lambda shop: shop[:3])[:MAX_SHOPS]:
                 place = ", ".join(number(value) for value in position[:3])
                 shops.append(f"{{ {price}, {zone}, {lua_string(npc)}, {place} }}")
             if shops:
@@ -251,12 +404,38 @@ class Sources:
 
             quests = []
             for log, quest_id, title, npc, zone, fame, level, wants in ways["quests"][:MAX_QUESTS]:
-                wanted = "{ " + ", ".join(map(str, wants)) + " }" if wants else "{}"
+                wanted = "{ " + ", ".join(str(item) for item, _ in wants) + " }" if wants else "{}"
+                if any(count > 1 for _, count in wants):
+                    wanted += ", { " + ", ".join(str(count) for _, count in wants) + " }"
                 quests.append(
                     f"{{ xi.questLog.{log}, {quest_id}, {lua_string(title)}, {lua_string(npc)}, {zone}, {fame}, {level}, {wanted} }}"
                 )
             if quests:
                 parts.append(f"quests = {{ {', '.join(quests)} }}")
+
+            guilds = []
+            for price, zone, npc, position in sorted(ways["guilds"], key=lambda shop: shop[:3])[:MAX_GUILDS]:
+                place = ", ".join(number(value) for value in position[:3])
+                guilds.append(f"{{ {price}, {zone}, {lua_string(npc)}, {place} }}")
+            if guilds:
+                parts.append(f"guilds = {{ {', '.join(guilds)} }}")
+
+            battles = []
+            for chance, zone, title, level, party, item, key_item in sorted(ways["battles"])[:MAX_BATTLES]:
+                key_item = f"xi.keyItem.{key_item}" if key_item else 0
+                battles.append(f"{{ {zone}, {lua_string(title)}, {level}, {party}, {item}, {key_item}, {number(-chance)} }}")
+            if battles:
+                parts.append(f"battles = {{ {', '.join(battles)} }}")
+
+            chests = []
+            for chance, zone, kind, key in sorted(ways["chests"])[:MAX_CHESTS]:
+                chests.append(f"{{ {zone}, {lua_string(kind)}, {key}, {number(-chance)} }}")
+            if chests:
+                parts.append(f"chests = {{ {', '.join(chests)} }}")
+
+            caskets = [f"{{ {zone}, {number(-chance)} }}" for chance, zone in sorted(ways["caskets"])[:MAX_CASKETS]]
+            if caskets:
+                parts.append(f"caskets = {{ {', '.join(caskets)} }}")
 
             if ways["craft"]:
                 skill, craft = min(ways["craft"])
@@ -271,7 +450,7 @@ class Sources:
 
         counts = {
             way: sum(1 for ways in self.found.values() if ways.get(way))
-            for way in ("drops", "shops", "quests", "craft")
+            for way in ("drops", "shops", "guilds", "quests", "battles", "chests", "caskets", "craft")
         }
         print(f"{len(self.found)} items: {counts}")
 
@@ -280,9 +459,13 @@ def main():
     sources = Sources()
     sources.read_drops()
     sources.read_shops()
+    sources.read_guilds()
     sources.read_quests()
+    sources.read_battlefields()
+    sources.read_chests()
     sources.read_recipes()
     sources.write()
+    sources.write_recipes()
 
 
 if __name__ == "__main__":

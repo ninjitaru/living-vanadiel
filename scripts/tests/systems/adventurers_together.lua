@@ -71,7 +71,7 @@ describe('Adventurers and a player', function()
     end
 
     local function nearestMob()
-        local mob = AdventurerBody.findPrey(adventurerId, 500, xi.mobDifficulty.EASY_PREY, xi.mobDifficulty.EVEN_MATCH, 0)
+        local mob = AdventurerBody.findPrey(adventurerId, 500, xi.mobDifficulty.EASY_PREY, xi.mobDifficulty.EVEN_MATCH, 0, 0)
         assert(mob, 'Expected a monster')
         return mob
     end
@@ -84,6 +84,11 @@ describe('Adventurers and a player', function()
 
     after_each(function()
         DeleteAdventurer(adventurerId)
+
+        -- Mistakes in a script only show up in the log
+        for _, line in pairs(xi.test.world:getLogs()) do
+            assert(not string.find(line, 'could not think') and not string.find(line, 'could not answer'), line)
+        end
     end)
 
     it('are born with a personality that stays the same', function()
@@ -209,7 +214,17 @@ describe('Adventurers and a player', function()
         create({ courage = 100, curiosity = 0 })
         meet()
         assert(adventurer():getMainLvl() == 1, 'Expected it to start at level 1')
-        expectWithin(1500, 'Expected it to level up by hunting on its own', function()
+        expectWithin(4500, 'Expected it to level up by hunting on its own', function()
+            -- It may try its luck in another zone
+            local zone = AdventurerBody.whereIs(adventurerId)
+            if zone ~= player:getZoneID() then
+                player:gotoZone(zone)
+            end
+
+            if not IsAdventurerOnline(adventurerId) then
+                return false
+            end
+
             local entity = GetPlayerByID(adventurerId)
             return entity and entity:getMainLvl() >= 2
         end)
@@ -229,6 +244,21 @@ describe('Adventurers and a player', function()
         assert(adventurer():getMainLvl() == level, 'Expected it to keep its level')
     end)
 
+    it('pick an easier fight after losing one', function()
+        create({ courage = 100, curiosity = 0 })
+        meet()
+        adventurer():setLevel(20)
+        local mind = AdventurerBody.mindOf(adventurerId)
+        xi.test.world:setSetting('main.REVIVE_IN_PLACE', true)
+        mind.prey = 1234
+        adventurer():setHP(0)
+        expectWithin(30, 'Expected it to get up again', function()
+            return not adventurer():isDead() and mind.losses == 1
+        end)
+
+        assert(mind.skipPrey == mind.prey, 'Expected it to leave that monster alone')
+    end)
+
     it('change to a healing job when the party has no healer', function()
         create({ kindness = 90 })
         meet()
@@ -244,12 +274,50 @@ describe('Adventurers and a player', function()
         end)
     end)
 
-    it('keep a job that is not useful at the player\'s level', function()
+    it('bring the job that is missing at a useful level', function()
         create({ kindness = 90 })
         meet(xi.job.WAR, 30)
-        adventurer():setLevel(30)
+        adventurer():setLevel(28)
         team()
-        assert(adventurer():getMainJob() == xi.job.WAR, 'Expected it to stay a level 30 warrior')
+        assert(adventurer():getMainJob() == xi.job.WHM, 'Expected it to become a white mage')
+        assert(adventurer():getMainLvl() == 28, string.format('Expected it to be as good at that, got %u', adventurer():getMainLvl()))
+    end)
+
+    it('fill the roles of a party of six', function()
+        create({ secondJob = xi.job.WAR })
+        local more = {}
+        for index = 1, 4 do
+            more[index] = CreateAdventurer({ name = string.format('Member%s', string.char(96 + index)), job = xi.job.THF, secondJob = xi.job.THF, level = 10, zone = xi.zone.WEST_RONFAURE, x = start.x, y = start.y, z = start.z })
+        end
+
+        meet(xi.job.WAR, 10)
+        tickFor(4)
+        adventurer():setLevel(10)
+        team()
+        for index, id in ipairs(more) do
+            player.actions:inviteToParty(GetPlayerByID(id))
+            tickFor(8, function()
+                return player:getPartySize() == index + 2
+            end)
+        end
+
+        local isFull = tickFor(20, function()
+            return player:getPartySize() == 6
+        end)
+
+        tickFor(10)
+        local count = {}
+        for _, member in pairs(player:getParty()) do
+            count[member:getMainJob()] = (count[member:getMainJob()] or 0) + 1
+        end
+
+        for _, id in ipairs(more) do
+            DeleteAdventurer(id)
+        end
+
+        assert(isFull, 'Expected a full party')
+        assert((count[xi.job.WHM] or 0) + (count[xi.job.RDM] or 0) >= 2, 'Expected two healers')
+        assert((count[xi.job.BLM] or 0) == 1, 'Expected one black mage')
     end)
 
     it('go back to their own errands when the player goes idle', function()
@@ -258,7 +326,7 @@ describe('Adventurers and a player', function()
         team()
         assert(GetAdventurerMind(adventurerId).errand == 'party', 'Expected it to be busy with the party')
 
-        tickFor(150)
+        tickFor(270)
         assert(player:getPartySize() == 2, 'Expected it to wait a while')
 
         tickFor(45)
@@ -271,7 +339,7 @@ describe('Adventurers and a player', function()
         create({ patience = 100 })
         meet()
         team()
-        tickFor(300)
+        tickFor(560)
         assert(player:getPartySize() == 2, 'Expected a patient one to wait longer')
         tickFor(80)
         assert(player:getPartySize() == 1, 'Expected it to leave in the end')

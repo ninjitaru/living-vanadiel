@@ -110,6 +110,7 @@ global_objects=(
     AdventurerBody
     CreateAdventurer
     DeleteAdventurer
+    GetAdventurerId
     GetAdventurerMind
     IsAdventurerOnline
 

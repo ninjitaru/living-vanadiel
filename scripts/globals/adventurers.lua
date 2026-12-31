@@ -3,27 +3,34 @@
 -- AdventurerBody sends what a game client would, so the usual rules decide whether it works.
 -- See docs/living-adventurers/design.md
 -----------------------------------
+require('scripts/globals/adventurers/bonds')
+require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
+require('scripts/globals/adventurers/people')
 require('scripts/globals/adventurers/talk')
 require('scripts/globals/adventurers/travel')
+require('scripts/globals/adventurers/work')
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
 
-local gear   = xi.adventurers.gear
-local talk   = xi.adventurers.talk
-local travel = xi.adventurers.travel
+local bonds    = xi.adventurers.bonds
+local crafting = xi.adventurers.crafting
+local gear     = xi.adventurers.gear
+local talk     = xi.adventurers.talk
+local travel   = xi.adventurers.travel
+local work     = xi.adventurers.work
 
 local settings =
 {
     followDistance   = 4,   -- Yalms kept behind the player
     joinFightWithin  = 25,  -- Yalms to a fight worth joining
     awayBeforeBye    = 30,  -- Seconds the player may be in another zone
-    idleBeforeBye    = 180, -- Seconds the player may do nothing, plus up to this much again with patience
+    idleBeforeBye    = 300, -- Seconds the player may do nothing, plus up to this much again with patience
     waitForRaise     = 180, -- Seconds to lie dead near a player
     waitAlone        = 20,  -- Seconds to lie dead without one
     huntRange        = 500, -- Yalms to look for something to hunt
-    searchRange      = 3000, -- The same for a monster it knows by name, so the whole zone
+    searchRange      = 3000, -- The same when there is nothing close, so the whole zone
     attackRange      = 25,  -- The server refuses to start a fight from 30
     errandMinutes    = 10,
     maxLevelGap      = 5,   -- Levels a job may be behind the player and still be useful
@@ -31,6 +38,8 @@ local settings =
     gearMinutes      = 30,  -- To get one item before trying something else
     giveUpHours      = 2,   -- Before trying again for an item they could not get
     followAfter      = 4,   -- Seconds before they come after a player who left the zone
+    waitForPrey      = 60,  -- Seconds without anything to hunt before they try another zone
+    caution          = 900, -- Seconds they pick easier fights after dying
     talkRange        = 5,   -- Yalms to a shopkeeper or someone to trade with
 }
 
@@ -140,6 +149,7 @@ local function prepare(adventurer, mind)
     learn(adventurer, cures[job])
     learn(adventurer, nukes[job])
     travel.learn(adventurer)
+    crafting.learnRanks(adventurer)
 
     mind.readyJob   = job
     mind.readyLevel = level
@@ -157,27 +167,74 @@ end
 -- Choosing a job
 -----------------------------------
 
--- Points for each job it could bring. The highest wins, and staying as it is wins a tie.
-xi.adventurers.chooseJob = function(adventurer, mind, companion)
-    local current  = adventurer:getMainJob()
-    local best     = current
-    local bestScore
-
-    local hasHealer  = false
-    local hasFighter = false
-    if companion then
-        for _, member in pairs(companion:getParty()) do
-            if member:getID() ~= adventurer:getID() then
-                local job  = member:getMainJob()
-                hasHealer  = hasHealer or isHealer[job] == true
-                hasFighter = hasFighter or (not isHealer[job] and job ~= xi.job.BLM)
+-- What a party still needs, most important first. A party of six gets a healer, someone in front, a black mage and a
+-- second healer, and two more of whatever they like.
+local function missingRole(adventurer, companion)
+    local healers  = 0
+    local fighters = 0
+    local casters  = 0
+    local size     = 0
+    for _, member in pairs(companion:getParty()) do
+        size = size + 1
+        if member:getID() ~= adventurer:getID() then
+            local job = member:getMainJob()
+            if isHealer[job] then
+                healers = healers + 1
+            elseif job == xi.job.BLM then
+                casters = casters + 1
+            else
+                fighters = fighters + 1
             end
         end
     end
 
+    if healers == 0 then
+        return 'healer'
+    elseif fighters == 0 then
+        return 'fighter'
+    elseif size >= 4 and casters == 0 then
+        return 'caster'
+    elseif size >= 5 and healers == 1 then
+        return 'healer'
+    end
+end
+
+local function hasRole(job, role)
+    if role == 'healer' then
+        return isHealer[job] == true
+    elseif role == 'caster' then
+        return job == xi.job.BLM
+    end
+
+    return role == 'fighter' and not isHealer[job] and job ~= xi.job.BLM
+end
+
+-- The level it would have in a job. Among friends it can fill a gap with any job, as good as its best one if that is not
+-- above the player.
+local function levelIn(adventurer, job, companion)
+    local level = adventurer:getJobLevel(job)
+    if companion then
+        local highest = 0
+        for other = xi.job.WAR, xi.job.THF do
+            highest = math.max(highest, adventurer:getJobLevel(other))
+        end
+
+        level = math.max(level, math.min(highest, companion:getMainLvl()))
+    end
+
+    return level
+end
+
+-- Points for each job it could bring. The highest wins, and staying as it is wins a tie.
+xi.adventurers.chooseJob = function(adventurer, mind, companion)
+    local current = adventurer:getMainJob()
+    local best    = current
+    local role    = companion and missingRole(adventurer, companion) or nil
+    local bestScore
+
     for job = xi.job.WAR, xi.job.THF do
         local score = 0
-        local level = adventurer:getJobLevel(job)
+        local level = levelIn(adventurer, job, companion)
 
         if job == current then
             score = score + 8
@@ -196,19 +253,16 @@ xi.adventurers.chooseJob = function(adventurer, mind, companion)
             end
 
             score = score - math.max(gap, 0) * 4
-
-            if not hasHealer and isHealer[job] then
+            if hasRole(job, role) then
                 -- White mages cure from level 1, red mages from 3
-                score = score + 20 + mind.kindness / 10 + (job == xi.job.WHM and 4 or 0)
-            elseif hasHealer and not hasFighter and not isHealer[job] and job ~= xi.job.BLM then
-                score = score + 20 + mind.courage / 10
+                score = score + 40 + (job == xi.job.WHM and 4 or 0)
             end
         elseif
             job == mind.secondJob and
             mind.curiosity >= 60 and
-            level + 3 < adventurer:getJobLevel(mind.favouriteJob)
+            level < math.floor(adventurer:getJobLevel(mind.favouriteJob) / 2)
         then
-            -- Curious ones do not let their second job fall far behind
+            -- A support job counts for half of the main job at most, so curious ones keep it at that
             score = score + 20
         end
 
@@ -235,6 +289,12 @@ local function changeJobIfUseful(adventurer, mind, companion)
     AdventurerBody.changeJob(adventurer:getID(), job)
     if adventurer:getMainJob() ~= job then
         return false
+    end
+
+    local level = levelIn(adventurer, job, companion)
+    if adventurer:getMainLvl() < level then
+        adventurer:setLevel(level)
+        adventurer:capAllSkills()
     end
 
     prepare(adventurer, mind)
@@ -344,7 +404,13 @@ end
 
 -- Returns whether it is busy resting. Brave ones get up and carry on sooner.
 local function rest(adventurer, mind)
-    local tired = adventurer:getHPP() < 75 - mind.courage * 0.35
+    -- Even the brave rest first while they are new, or after they lost
+    local limit = 75 - mind.courage * 0.35
+    if adventurer:getMainLvl() < 10 or mind.losses then
+        limit = 75
+    end
+
+    local tired = adventurer:getHPP() < limit
     if cures[adventurer:getMainJob()] or nukes[adventurer:getMainJob()] then
         tired = tired or adventurer:getMPP() < 30
     end
@@ -417,6 +483,7 @@ local function sayGoodbye(adventurer, mind)
     end
 
     talk.speakNext(adventurer, mind)
+    bonds.save(adventurer, mind)
     AdventurerBody.leaveParty(adventurer:getID())
     mind.notes.greeted  = false
     mind.nextErrand     = 0
@@ -462,45 +529,6 @@ local function followAcross(adventurer, mind)
     return true
 end
 
--- Hands over a gift in the normal trade window
-local function trade(adventurer, mind, companion)
-    local trading = mind.trading
-    if not trading then
-        return false
-    end
-
-    if not adventurer:hasItem(trading.item) then
-        mind.trading = nil
-        AdventurerBody.cancelTrade(adventurer:getID())
-        talk.speak(mind, 'Enjoy it!')
-        return false
-    end
-
-    if mind.now > trading.till then
-        mind.trading = nil
-        AdventurerBody.cancelTrade(adventurer:getID())
-        talk.speak(mind, 'Maybe later, then.')
-        return false
-    end
-
-    if adventurer:checkDistance(companion) > settings.talkRange then
-        return true
-    end
-
-    if not trading.asked then
-        trading.asked = true
-        AdventurerBody.offerTrade(adventurer:getID(), companion, trading.item)
-    elseif
-        AdventurerBody.continueTrade(adventurer:getID()) == 'closed' and
-        adventurer:hasItem(trading.item)
-    then
-        mind.trading = nil
-        talk.speak(mind, 'No? I will hold on to it, then.')
-    end
-
-    return true
-end
-
 -- Looks for the monster they agreed on. Returns whether it leads the way.
 local function leadToPrey(adventurer, mind, companion)
     local plan = mind.notes.plan
@@ -519,7 +547,7 @@ local function leadToPrey(adventurer, mind, companion)
     end
 
     local id   = adventurer:getID()
-    local prey = AdventurerBody.findPrey(id, settings.searchRange, xi.mobDifficulty.TOO_WEAK, xi.mobDifficulty.INCREDIBLY_TOUGH, 0, plan.name)
+    local prey = AdventurerBody.findPrey(id, settings.searchRange, xi.mobDifficulty.TOO_WEAK, xi.mobDifficulty.INCREDIBLY_TOUGH, 0, 0, plan.name)
     if not prey then
         if mind.now >= (mind.nextPreyNews or 0) then
             mind.nextPreyNews = mind.now + 300
@@ -566,9 +594,13 @@ local function travelTogether(adventurer, mind, companion)
         return
     end
 
+    bonds.together(adventurer, mind, companion)
     if not mind.notes.greeted then
         mind.notes.greeted = true
-        say(adventurer, mind, 'Thanks for having me! Lead the way.', 'Lead on.')
+        if not bonds.greet(adventurer, mind, companion) then
+            say(adventurer, mind, 'Thanks for having me! Lead the way.', 'Lead on.')
+        end
+
         changeJobIfUseful(adventurer, mind, companion)
         return
     end
@@ -586,7 +618,11 @@ local function travelTogether(adventurer, mind, companion)
         return
     end
 
-    if trade(adventurer, mind, companion) then
+    if
+        work.receive(adventurer, mind) or
+        work.fillOrder(adventurer, mind) or
+        work.handOver(adventurer, mind)
+    then
         return
     end
 
@@ -626,7 +662,10 @@ local function chooseErrand(adventurer, mind)
     local notes  = mind.notes
     notes.failed = notes.failed or {}
     if notes.gearDone ~= gearMark(adventurer) then
-        notes.wish = notes.wish or gear.chooseErrand(adventurer, notes.failed, mind.now)
+        notes.wish = notes.wish or gear.chooseErrand(adventurer, notes.failed, mind.now, function(way, itemId)
+            return work.effortOf(adventurer, mind, way, itemId)
+        end)
+
         if notes.wish then
             notes.wish.till = notes.wish.till or mind.now + settings.gearMinutes * 60
             mind.errand     = 'gear'
@@ -638,22 +677,89 @@ local function chooseErrand(adventurer, mind)
         notes.gearDone = gearMark(adventurer)
     end
 
-    -- Brave ones hunt more, curious ones explore more
+    -- Brave ones hunt more, curious ones explore more, patient ones craft more
     local hunt   = 20 + mind.courage
     local wander = 20 + mind.curiosity
+    local create = 20 + mind.patience
     local errand = math.randomInt(1, hunt + wander) <= hunt and 'hunt' or 'explore'
+    if
+        math.randomInt(1, hunt + wander + create) <= create and
+        work.planPractice(adventurer, mind)
+    then
+        errand = 'craft'
+    end
 
     mind.errand     = errand
     mind.nextErrand = mind.now + settings.errandMinutes * 60
     AdventurerBody.setErrand(adventurer:getID(), errand)
 end
 
+local function endWish(mind, itemId, failed)
+    if failed then
+        mind.notes.failed[itemId] = mind.now + settings.giveUpHours * 3600
+    end
+
+    mind.notes.wish = nil
+    mind.nextErrand = 0
+end
+
+-- Tries its luck in another zone for its level. Returns whether there is one.
+local function goElsewhere(adventurer, mind)
+    local grounds = AdventurerAtlas.huntingGrounds(mind.zone, adventurer:getMainLvl(), 3)
+    for _, ground in ipairs(utils.shuffle(grounds)) do
+        if ground ~= mind.zone and travel.go(adventurer, ground) then
+            mind.noPreySince = nil
+            return true
+        end
+    end
+
+    return false
+end
+
+-- It lost a fight. The next one is easier and with another monster, and after three it tries somewhere else.
+local function learnFromDeath(adventurer, mind)
+    mind.losses   = (mind.losses or 0) + 1
+    mind.lostAt   = mind.now
+    mind.skipPrey = mind.prey
+    mind.chasing  = nil
+    mind.nextStep = 0
+    if mind.losses % 3 == 0 and mind.errand == 'hunt' and not mind.inParty then
+        goElsewhere(adventurer, mind)
+    end
+end
+
+-- The hardest fight it dares: difficulty, and the highest level or 0
+local function hardestFor(adventurer, mind)
+    if mind.losses and mind.now - mind.lostAt > settings.caution then
+        mind.losses = nil
+    end
+
+    -- Everything looks tough to a beginner, so they go by level
+    local level  = adventurer:getMainLvl()
+    local losses = mind.losses or 0
+    if level < 5 then
+        return xi.mobDifficulty.TOUGH, losses > 0 and level or level + 1
+    end
+
+    local hardest = mind.courage >= 70 and xi.mobDifficulty.TOUGH or xi.mobDifficulty.EVEN_MATCH
+    return math.max(xi.mobDifficulty.EASY_PREY, hardest - losses), 0
+end
+
 -- Goes after the nearest monster of a kind, or any that it would win against. Brave ones accept a harder fight.
 local function chase(adventurer, mind, name)
     local id      = adventurer:getID()
     local easiest = name and xi.mobDifficulty.TOO_WEAK or xi.mobDifficulty.EASY_PREY
-    local hardest = mind.courage >= 70 and xi.mobDifficulty.TOUGH or xi.mobDifficulty.EVEN_MATCH
-    local prey    = AdventurerBody.findPrey(id, name and settings.searchRange or settings.huntRange, easiest, hardest, mind.skipPrey or 0, name)
+    local skip    = mind.skipPrey or 0
+
+    local hardest, highest = hardestFor(adventurer, mind)
+    local prey = AdventurerBody.findPrey(id, settings.huntRange, easiest, hardest, skip, highest, name) or
+        AdventurerBody.findPrey(id, settings.searchRange, easiest, hardest, skip, highest, name)
+
+    -- Rather something a bit too hard than nothing at all
+    if not prey and highest > 0 then
+        prey = AdventurerBody.findPrey(id, settings.searchRange, easiest, hardest, skip, highest + 1, name)
+    end
+
     if not prey then
         mind.skipPrey = nil
         return false
@@ -661,6 +767,7 @@ local function chase(adventurer, mind, name)
 
     if adventurer:checkDistance(prey) <= settings.attackRange then
         mind.chasing = nil
+        mind.prey    = prey:getID()
         AdventurerBody.attack(id, prey)
         return true
     end
@@ -668,7 +775,7 @@ local function chase(adventurer, mind, name)
     -- Give up on one it cannot get to
     if mind.chasing ~= prey:getID() then
         mind.chasing     = prey:getID()
-        mind.chaseEndsAt = mind.now + 90
+        mind.chaseEndsAt = mind.now + 90 + adventurer:checkDistance(prey) / 4
     elseif mind.now > mind.chaseEndsAt then
         mind.skipPrey = mind.chasing
         mind.chasing  = nil
@@ -682,44 +789,21 @@ end
 local function hunt(adventurer, mind)
     local level = adventurer:getMainLvl()
     if AdventurerAtlas.isHuntingGround(mind.zone, level) then
-        return chase(adventurer, mind)
+        if chase(adventurer, mind) then
+            mind.noPreySince = nil
+            return true
+        end
+
+        -- Some may come back soon, but not forever
+        mind.noPreySince = mind.noPreySince or mind.now
+        return mind.now - mind.noPreySince > settings.waitForPrey and goElsewhere(adventurer, mind)
     end
 
     local ground = AdventurerAtlas.findHuntingGround(mind.zone, level)
     return ground ~= 0 and travel.go(adventurer, ground)
 end
 
-local function endWish(mind, itemId, failed)
-    if failed then
-        mind.notes.failed[itemId] = mind.now + settings.giveUpHours * 3600
-    end
-
-    mind.notes.wish = nil
-    mind.nextErrand = 0
-end
-
--- Walks up to the shopkeeper, buys the item and sells what it has no use for. Returns false if that cannot work.
-local function goShopping(adventurer, mind, wish)
-    local id     = adventurer:getID()
-    local way    = wish.way
-    local keeper = adventurer:getZone():queryEntitiesByName(way.npc)[1]
-    if not keeper then
-        return false
-    end
-
-    if adventurer:checkDistance(keeper) > settings.talkRange then
-        mind.shopTries = (mind.shopTries or 0) + 1
-        AdventurerBody.travel(id, way.x, way.y, way.z)
-        return mind.shopTries < 60
-    end
-
-    AdventurerBody.talk(id, keeper)
-    for _, slot in ipairs(gear.findJunk(adventurer)) do
-        AdventurerBody.sell(id, slot)
-    end
-
-    return AdventurerBody.buy(id, wish.item) and adventurer:hasItem(wish.item)
-end
+work.chase = chase
 
 -- Goes to where the item is and gets it. Returns whether it is busy with that.
 local function seekGear(adventurer, mind)
@@ -735,23 +819,20 @@ local function seekGear(adventurer, mind)
         return true
     end
 
-    if mind.zone ~= wish.way.zone then
-        if not travel.go(adventurer, wish.way.zone) then
-            endWish(mind, wish.item, true)
-        end
-
-        return true
+    if work.getGear(adventurer, mind, wish) == 'failed' then
+        endWish(mind, wish.item, true)
     end
 
-    if wish.way.kind == 'shop' then
-        if not goShopping(adventurer, mind, wish) then
-            endWish(mind, wish.item, true)
-        end
+    return true
+end
 
-        return true
+local function practise(adventurer, mind)
+    local result = work.practise(adventurer, mind)
+    if result ~= 'busy' then
+        mind.nextErrand = 0
     end
 
-    return chase(adventurer, mind, wish.way.name)
+    return true
 end
 
 -- Riding ends as soon as there is something else to do
@@ -793,7 +874,11 @@ local function runErrand(adventurer, mind)
     end
 
     checkGear(adventurer, mind)
+    if work.receive(adventurer, mind) or work.fillOrder(adventurer, mind) then
+        return
+    end
 
+    work.helpOthers(adventurer, mind)
     if mind.travels then
         return
     end
@@ -818,6 +903,11 @@ local function runErrand(adventurer, mind)
         if seekGear(adventurer, mind) then
             return
         end
+    elseif mind.errand == 'craft' then
+        mind.nextStep = mind.now + 2
+        if practise(adventurer, mind) then
+            return
+        end
     elseif mind.errand == 'hunt' then
         mind.nextStep = mind.now + 5
         if hunt(adventurer, mind) then
@@ -834,11 +924,17 @@ end
 -- Called by the server
 -----------------------------------
 
+xi.adventurers.onStart = function()
+    travel.start()
+end
+
 ---@param adventurer CBaseEntity
 ---@param mind table Its personality, plus notes that last until it logs out
 ---@param companion CBaseEntity? The player it is in a party with, if that player is in this zone
 xi.adventurers.onThink = function(adventurer, mind, companion)
     if adventurer:isDead() then
+        mind.isBeaten = true
+
         -- xi.player.onPlayerDeath gets it back up
         if xi.settings.main.REVIVE_IN_PLACE then
             return
@@ -855,9 +951,16 @@ xi.adventurers.onThink = function(adventurer, mind, companion)
     end
 
     mind.diedAt = nil
+    if mind.isBeaten then
+        mind.isBeaten = nil
+        learnFromDeath(adventurer, mind)
+    end
+
     if not mind.arrived then
         mind.arrived = true
         travel.unlockHere(adventurer)
+        bonds.catchUp(adventurer, mind)
+        crafting.learnRanks(adventurer)
     end
 
     prepare(adventurer, mind)

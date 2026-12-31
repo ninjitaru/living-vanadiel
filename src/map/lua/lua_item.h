@@ -52,7 +52,8 @@ public:
     auto getFlag() const -> xi::ItemFlag; // get the item flag
     auto getAHCat() -> uint8;             // get the ah category
 
-    auto getQuantity() -> uint32; // get the quantity of item
+    auto getQuantity() -> uint32;  // get the quantity of item
+    auto getStackSize() -> uint32; // get how many fit in one slot
 
     auto getLocationID() -> uint8; // get the location id (container id)
     auto getSlotID() -> uint8;     // get the slot id

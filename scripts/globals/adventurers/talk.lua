@@ -1,16 +1,25 @@
 -----------------------------------
 -- What adventurers say and understand. Keywords and fixed lines, no AI model.
 -----------------------------------
+require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
 require('scripts/globals/adventurers/travel')
+require('scripts/globals/adventurers/words')
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
-xi.adventurers.talk = xi.adventurers.talk or {}
+xi.adventurers.talk  = xi.adventurers.talk or {}
+xi.adventurers.bonds = xi.adventurers.bonds or {}
+xi.adventurers.work  = xi.adventurers.work or {}
 
-local gear   = xi.adventurers.gear
-local talk   = xi.adventurers.talk
-local travel = xi.adventurers.travel
+-- bonds and work are filled in by files that need this one first
+local bonds    = xi.adventurers.bonds
+local crafting = xi.adventurers.crafting
+local gear     = xi.adventurers.gear
+local talk     = xi.adventurers.talk
+local travel   = xi.adventurers.travel
+local words    = xi.adventurers.words
+local work     = xi.adventurers.work
 
 local lineLength  = 110 -- Letters that fit in one chat line
 local offerExpiry = 90  -- Seconds to say yes
@@ -123,7 +132,13 @@ talk.giveDirections = function(mind, player, zone, tell)
 
     local usual = trip or travel.plan(player, player:getZoneID(), place, zone, { basic = true })
     if not usual then
-        talk.speak(mind, string.format('I do not know a normal way to %s. You probably need a mission or a quest for it.', name), tell)
+        local missing = travel.missing(player, zone)
+        if missing then
+            talk.speak(mind, string.format('You can not get into %s yet. You need %s.', name, missing), tell)
+        else
+            talk.speak(mind, string.format('I do not know a normal way to %s. You probably need a mission or a quest for it.', name), tell)
+        end
+
         return
     elseif not trip then
         talk.speak(mind, string.format('The first time, you have to %s. You still need gil or a pass for that.', travel.describe(usual)), tell)
@@ -144,32 +159,45 @@ end
 -- Gear
 -----------------------------------
 
-local function farmable(ways)
+-- A monster worth hunting for this, and what it drops: the item, or the key to the chest it is in
+local function farmable(player, itemId, ways)
     for _, way in ipairs(ways) do
         if way.kind == 'drop' then
-            return way
+            return way, itemId
+        end
+    end
+
+    for _, way in ipairs(ways) do
+        for _, keyWay in ipairs(way.kind == 'chest' and gear.ways(player, way.key) or {}) do
+            if keyWay.kind == 'drop' and keyWay.zone == way.zone then
+                return keyWay, way.key
+            end
         end
     end
 end
 
--- Says how to get an item, and offers to farm it if a monster has it
+-- Says how to get an item, and offers what it can do about it itself
 talk.adviseItem = function(mind, player, itemId, ways, opening, tell)
     local name = gear.itemName(itemId)
     if #ways == 0 then
-        talk.speak(mind, string.format('%s %s is out of our reach for now, or it has to be crafted.', opening, name), tell)
+        talk.speak(mind, string.format('%s %s is out of our reach for now.', opening, name), tell)
         return
     end
 
     talk.speak(mind, string.format('%s %s', opening, gear.describeWay(player, ways[1])), tell)
 
-    local way = farmable(ways)
+    local way, prey = farmable(player, itemId, ways)
+    local recipe    = crafting.recipeFor(itemId)
     if way then
-        if way ~= ways[1] then
+        if way ~= ways[1] and prey == itemId then
             talk.speak(mind, gear.describeWay(player, way), tell)
         end
 
-        talk.speak(mind, 'Want to farm it together? Say "yes".', tell)
-        offer(mind, player, { kind = 'farm', item = itemId, way = way })
+        talk.speak(mind, prey == itemId and 'Want to farm it together? Say "yes".' or string.format('Want to farm the %s together? Say "yes".', gear.itemName(prey)), tell)
+        offer(mind, player, { kind = 'farm', item = prey, way = way })
+    elseif ways[1].kind == 'craft' and recipe then
+        talk.speak(mind, 'Want me to see about making one? Say "yes".', tell)
+        offer(mind, player, { kind = 'make', recipe = recipe })
     end
 end
 
@@ -189,7 +217,118 @@ talk.adviseGear = function(mind, player, tell)
     talk.adviseItem(mind, player, wishes[1].item, wishes[1].ways, string.format('The %s helps most.', gear.itemName(wishes[1].item)), tell)
 end
 
-local function startFarming(mind, player, details, tell)
+-----------------------------------
+-- Crafting
+-----------------------------------
+
+-- Makes something itself, or finds someone who can
+talk.offerCraft = function(adventurer, mind, player, recipe, tell)
+    local name  = gear.itemName(recipe.item)
+    local craft = crafting.names[recipe.craft]
+    if crafting.canMake(adventurer, recipe) then
+        talk.speak(mind, string.format('%s? I can make that.', name), tell)
+        work.takeOrder(adventurer, mind, player, recipe)
+        return
+    end
+
+    local maker = crafting.findMaker(recipe, adventurer:getID())
+    if maker then
+        crafting.ask(player:getID(), player:getName(), { [recipe.item] = 1 }, mind.now + 7200, true)
+        talk.speak(mind, string.format('That takes %s %u, more than I have. %s can do it, so I passed it on. It will come to your delivery box.', craft, recipe.skill, maker:getName()), tell)
+        return
+    end
+
+    talk.speak(mind, string.format('%s takes %s %u, and I know nobody around who is that good.', name, craft, recipe.skill), tell)
+end
+
+-- What this player should make next, where to get everything, and an offer to come along
+talk.teachCraft = function(adventurer, mind, player, craft, tell)
+    local skill  = math.floor(crafting.skillOf(player, craft))
+    local name   = crafting.names[craft]
+    local recipe = crafting.lesson(player, craft, { hardest = 5, purse = 20000, hunts = 3 })
+    if skill >= (player:getSkillRank(crafting.skills[craft]) + 1) * 10 then
+        talk.speak(mind, string.format('Your %s can not go up until you pass the next test. Talk to the guild master.', name), tell)
+        return
+    elseif not recipe then
+        talk.speak(mind, string.format('I can not think of anything easy to make at %s %u.', name, skill), tell)
+        return
+    end
+
+    talk.speak(mind, string.format('At %s %u, make %s (level %u). For each you need %s.', name, skill, gear.itemName(recipe.item), recipe.skill, crafting.listItems(crafting.lacking(player, recipe, 1))), tell)
+    for itemId, _ in pairs(recipe.needs) do
+        local way = gear.ways(player, itemId)[1]
+        if way and not player:hasItem(itemId) then
+            talk.speak(mind, string.format('%s: %s', gear.itemName(itemId), gear.describeWay(player, way)), tell)
+        end
+    end
+
+    if not player:hasItem(recipe.crystal) then
+        talk.speak(mind, string.format('Monsters leave %s behind while you have Signet. Ask a gate guard for it.', gear.oneOf(recipe.crystal)), tell)
+    end
+
+    talk.speak(mind, 'If it fails you keep everything but the crystal. Want me to help you gather? Say "yes".', tell)
+    offer(mind, player, { kind = 'gather', recipe = recipe })
+end
+
+-- Hands over what it can spare for a recipe and leads the way to the rest
+local function startGathering(adventurer, mind, player, details, tell)
+    local recipe  = details.recipe
+    local lacking = crafting.lacking(player, recipe, 1)
+    talk.stayTogether(mind, player)
+    for _, entry in ipairs(lacking) do
+        if gear.spare(adventurer, entry[1]) >= entry[2] and gear.canTrade(entry[1]) then
+            talk.speak(mind, string.format('You can have %s from me.', crafting.listItems({ entry })), tell)
+            mind.trading = { item = entry[1], count = entry[2], player = player:getID(), till = mind.now + 60 }
+            return
+        end
+    end
+
+    for _, entry in ipairs(lacking) do
+        local way = gear.ways(player, entry[1])[1]
+        if way and way.kind == 'drop' then
+            talk.startFarming(mind, player, { item = entry[1], way = way }, tell)
+            return
+        elseif way and way.zone then
+            talk.speak(mind, string.format('%s first, then.', gear.itemName(entry[1])), tell)
+            talk.giveDirections(mind, player, way.zone, tell)
+            return
+        end
+    end
+
+    talk.speak(mind, #lacking == 0 and 'You have everything for one already. Go ahead!' or 'Then it is only the crystal. Let us hunt a little.', tell)
+end
+
+-----------------------------------
+-- Quests
+-----------------------------------
+
+local function describeQuest(player, quest, items)
+    local way   = { kind = 'quest', log = quest[1], quest = quest[2], title = quest[3], npc = quest[4], zone = quest[5], fame = quest[6], trades = quest[8] }
+    local names = {}
+    for index = 1, math.min(3, #items) do
+        table.insert(names, gear.itemName(items[index]))
+    end
+
+    return string.format('%s You get %s.', gear.describeWay(player, way), table.concat(names, ' or '))
+end
+
+-- Something for this player to do: a quest that gives better gear
+talk.adviseQuest = function(mind, player, tell)
+    for _, slot in ipairs(gear.slots) do
+        for _, upgrade in ipairs(gear.upgradesFor(player, slot)) do
+            for _, way in ipairs(upgrade.ways) do
+                if way.kind == 'quest' then
+                    talk.speak(mind, string.format('Get yourself %s! %s', gear.oneOf(upgrade.item), gear.describeWay(player, way)), tell)
+                    return
+                end
+            end
+        end
+    end
+
+    talk.speak(mind, 'I know no quest with better gear for you right now.', tell)
+end
+
+talk.startFarming = function(mind, player, details, tell)
     local way = details.way
     mind.notes.plan = { item = details.item, zone = way.zone, name = way.name, monster = way.monster, notorious = way.notorious, player = player:getID() }
     talk.stayTogether(mind, player, way.zone)
@@ -248,10 +387,10 @@ talk.suggest = function(adventurer, mind, player)
 
     -- Something neither of them has
     for _, wish in ipairs(gear.wishes(player)) do
-        local way = farmable(wish.ways)
+        local way = farmable(player, wish.item, wish.ways)
         if way and not notes.told[wish.item] then
             notes.told[wish.item] = true
-            talk.adviseItem(mind, player, wish.item, { way }, string.format('A %s would be a big step up for you.', gear.itemName(wish.item)))
+            talk.adviseItem(mind, player, wish.item, { way }, string.format('I know something that would be a big step up for you: %s.', gear.itemName(wish.item)))
             return
         end
     end
@@ -261,16 +400,7 @@ end
 -- Listening
 -----------------------------------
 
-local function says(text, words)
-    local padded = string.format(' %s ', travel.simplify(text))
-    for _, word in ipairs(words) do
-        if string.find(padded, string.format(' %s ', word), 1, true) then
-            return true
-        end
-    end
-
-    return false
-end
+local says = words.says
 
 local yes         = { 'yes', 'yeah', 'yep', 'sure', 'ok', 'okay', 'please', 'lets go', 'go' }
 local no          = { 'no', 'nope', 'not now', 'later', 'no thanks' }
@@ -282,14 +412,35 @@ local askTravel   = { 'travel', 'fast travel', 'get around' }
 local askFarm     = { 'farm', 'farming' }
 local askExplain  = { 'how', 'what', 'explain', 'tell me', 'use', 'unlock' }
 
+local askCraft    = { 'craft', 'crafting', 'synth', 'synthesis' }
+local askMake     = { 'make', 'craft', 'synth', 'build', 'forge' }
+local askQuest    = { 'quest', 'quests', 'something to do' }
+local askFriend   = { 'friend', 'friends' }
+local askUnfriend = { 'unfriend', 'not my friend', 'remove friend' }
+local askWho      = { 'who', 'where', 'list', 'show' }
+local askJoin     = { 'join me', 'join us', 'join my party', 'party up', 'come with me', 'team up', 'come here', 'come to me', 'come join', 'come', 'join' }
+local askYou      = { 'your level', 'who are you', 'what are you doing', 'how are you', 'your job' }
+
 local accept =
 {
+    ['meant'] = function(adventurer, mind, player, details, tell)
+        xi.adventurers.onHear(adventurer, mind, player, details.text, tell ~= nil)
+    end,
+
+    ['make'] = function(adventurer, mind, player, details, tell)
+        talk.offerCraft(adventurer, mind, player, details.recipe, tell)
+    end,
+
+    ['gather'] = function(adventurer, mind, player, details, tell)
+        startGathering(adventurer, mind, player, details, tell)
+    end,
+
     ['shortcut'] = function(adventurer, mind, player, details, tell)
         takeShortcut(adventurer, mind, player, details.zone, tell)
     end,
 
     ['farm'] = function(adventurer, mind, player, details, tell)
-        startFarming(mind, player, details, tell)
+        talk.startFarming(mind, player, details, tell)
     end,
 
     ['gift'] = function(adventurer, mind, player, details, tell)
@@ -298,11 +449,181 @@ local accept =
     end,
 }
 
+-- Which craft somebody mentions
+local function findCraft(text)
+    for craft, names in ipairs(crafting.words) do
+        if says(text, names) then
+            return craft
+        end
+    end
+end
+
+local joinAnswers =
+{
+    ['full'] = 'Your party is full.',
+    ['busy'] = 'Sorry, I am with someone else right now.',
+    ['here'] = 'I am right here!',
+}
+
+-- Brings an adventurer into a player's party
+talk.join = function(charId, player)
+    if player:inMogHouse() or player:getInstance() or player:getBattlefield() then
+        return 'I can not get to where you are. Call me again when you are out.'
+    end
+
+    return joinAnswers[AdventurerBody.call(charId, player)]
+end
+
+talk.listFriends = function(player)
+    local lines = {}
+    for _, friend in ipairs(AdventurerBody.friendsOf(player:getID())) do
+        table.insert(lines, string.format('%s, level %u, in %s', friend.name, friend.level, travel.zoneName(friend.zone)))
+    end
+
+    return lines
+end
+
+local function talkOfFriends(adventurer, mind, player, text, tell)
+    if says(text, askUnfriend) then
+        bonds.unfriend(adventurer, mind, player)
+        talk.speak(mind, 'Oh. All right, then. Take care.', tell)
+    elseif says(text, askWho) then
+        local friends = talk.listFriends(player)
+        talk.speak(mind, #friends > 0 and string.format('Your friends: %s.', table.concat(friends, '; ')) or 'You have no friends on your list yet.', tell)
+    else
+        bonds.befriend(adventurer, mind, player)
+        talk.speak(mind, string.format('Friends it is! Whenever you need me, send me a tell that says "come". /tell %s come', adventurer:getName()), tell)
+    end
+end
+
+local function talkOfCrafting(adventurer, mind, player, craft, tell)
+    if craft then
+        talk.teachCraft(adventurer, mind, player, craft, tell)
+        return
+    end
+
+    local mine = bonds.favouriteCraft(adventurer)
+    talk.speak(mind, string.format('My craft is %s, level %u. Tell me which one you want to level, or ask me to make something.', crafting.names[mine], crafting.skillOf(adventurer, mine)), tell)
+end
+
+local function talkOfFarming(mind, player, tell)
+    for _, wish in ipairs(gear.wishes(player)) do
+        local way = farmable(player, wish.item, wish.ways)
+        if way then
+            talk.adviseItem(mind, player, wish.item, { way }, string.format('We could get you %s.', gear.oneOf(wish.item)), tell)
+            return
+        end
+    end
+
+    talk.speak(mind, 'I can not think of anything worth farming for you right now.', tell)
+end
+
+local function talkOfItself(adventurer, mind, tell)
+    local craft = bonds.favouriteCraft(adventurer)
+    talk.speak(mind, string.format('I am %s, level %u, and I do some %s. Say "join me" if you want company.', adventurer:getName(), adventurer:getMainLvl(), crafting.names[craft]), tell)
+end
+
+-- "Did you mean ...?" when the spelling leaves doubt. A yes brings the question back with the right name in it.
+local function askAgain(mind, player, name, question, tell)
+    talk.speak(mind, string.format('Do you mean %s? Say "yes".', name), tell)
+    offer(mind, player, { kind = 'meant', text = string.format('%s %s', question, name) })
+end
+
+-- About a place or a thing they could name. Returns whether it was.
+local function answerName(adventurer, mind, player, text, tell)
+    local wantsPlace = says(text, askPlace)
+    local wantsCraft = says(text, askMake)
+    if wantsPlace then
+        local zone, sure = travel.findZone(text)
+        local other      = sure ~= 'exact' and select(2, gear.findItem(text))
+        if zone and other ~= 'exact' then
+            if sure == 'guess' then
+                askAgain(mind, player, travel.zoneName(zone), 'way to', tell)
+            else
+                talk.giveDirections(mind, player, zone, tell)
+            end
+
+            return true
+        end
+    end
+
+    if says(text, askQuest) then
+        local found, sure = gear.findQuest(text)
+        if found and sure ~= 'guess' then
+            talk.speak(mind, describeQuest(player, found.quest, found.items), tell)
+            return true
+        end
+    end
+
+    if wantsPlace or wantsCraft or says(text, askItem) then
+        local item, sure = gear.findItem(text)
+        if item and sure == 'guess' then
+            askAgain(mind, player, gear.itemName(item), wantsCraft and 'make' or 'where to get', tell)
+        elseif item and wantsCraft and crafting.recipeFor(item) then
+            talk.offerCraft(adventurer, mind, player, crafting.recipeFor(item), tell)
+        elseif item then
+            talk.adviseItem(mind, player, item, gear.ways(player, item), string.format('%s?', gear.itemName(item)), tell)
+        end
+
+        return item ~= nil
+    end
+
+    return false
+end
+
+-- About what they can do for a player. Each has the words that ask for it. The first that fits answers.
+local topics =
+{
+    {
+        askFriend,
+        function(adventurer, mind, player, text, tell)
+            talkOfFriends(adventurer, mind, player, text, tell)
+        end,
+    },
+    {
+        askQuest,
+        function(adventurer, mind, player, text, tell)
+            talk.adviseQuest(mind, player, tell)
+        end,
+    },
+    {
+        askGear,
+        function(adventurer, mind, player, text, tell)
+            talk.adviseGear(mind, player, tell)
+        end,
+    },
+    {
+        askFarm,
+        function(adventurer, mind, player, text, tell)
+            talkOfFarming(mind, player, tell)
+        end,
+    },
+    {
+        askYou,
+        function(adventurer, mind, player, text, tell)
+            talkOfItself(adventurer, mind, tell)
+        end,
+    },
+    {
+        askJoin,
+        function(adventurer, mind, player, text, tell)
+            talk.speak(mind, talk.join(adventurer:getID(), player) or 'Sure, let us go!', tell)
+        end,
+    },
+}
+
 -- Someone said something and this adventurer is the one to answer
 xi.adventurers.onHear = function(adventurer, mind, player, text, byTell)
-    local notes = mind.notes
-    local tell  = byTell and player:getID() or nil
+    local notes   = mind.notes
+    local tell    = byTell and player:getID() or nil
     local offered = notes.offer
+    bonds.with(adventurer, mind, player)
+
+    -- Nobody walks off in the middle of a talk. In a party it has to keep up.
+    if not mind.inParty and not adventurer:isEngaged() then
+        AdventurerBody.standStill(adventurer:getID(), 15)
+    end
+
     if
         offered and
         (offered.player ~= player:getID() or offered.till < mind.now)
@@ -310,41 +631,55 @@ xi.adventurers.onHear = function(adventurer, mind, player, text, byTell)
         offered = nil
     end
 
-    local zone = travel.findZone(text)
-    local item = gear.findItem(text)
-
     if says(text, stop) then
         notes.offer    = nil
         notes.plan     = nil
         notes.together = nil
+        work.dropOrder(adventurer, mind)
         talk.speak(mind, 'All right, forget it.', tell)
-    elseif zone and says(text, askPlace) then
-        talk.giveDirections(mind, player, zone, tell)
-    elseif item and says(text, askItem) then
-        talk.adviseItem(mind, player, item, gear.ways(player, item), string.format('%s?', gear.itemName(item)), tell)
+        return
+    elseif answerName(adventurer, mind, player, text, tell) then
+        return
     elseif offered and says(text, no) then
         notes.offer = nil
         talk.speak(mind, 'No problem.', tell)
+        return
     elseif offered and says(text, yes) then
         notes.offer = nil
         accept[offered.kind](adventurer, mind, player, offered, tell)
-    elseif says(text, askGear) then
-        talk.adviseGear(mind, player, tell)
-    elseif says(text, askFarm) then
-        for _, wish in ipairs(gear.wishes(player)) do
-            local way = farmable(wish.ways)
-            if way then
-                talk.adviseItem(mind, player, wish.item, { way }, string.format('We could get you a %s.', gear.itemName(wish.item)), tell)
-                return
-            end
-        end
+        return
+    end
 
-        talk.speak(mind, 'I can not think of anything worth farming for you right now.', tell)
+    local craft = findCraft(text)
+    if craft or says(text, askCraft) then
+        talkOfCrafting(adventurer, mind, player, craft, tell)
+        return
     elseif says(text, askExplain) and travel.explain(text) then
         talk.speak(mind, travel.explain(text), tell)
-    elseif says(text, askTravel) then
+        return
+    end
+
+    for _, topic in ipairs(topics) do
+        if says(text, topic[1]) then
+            topic[2](adventurer, mind, player, text, tell)
+            return
+        end
+    end
+
+    if says(text, askTravel) then
         talk.speak(mind, 'You can walk, ride a chocobo, take a ferry or airship, or use home points, survival guides, outposts, teleport spells and waypoints. Ask me how any of them works, or how to get somewhere.', tell)
     end
+end
+
+-- A tell to one that is not around. Friends come when they are called.
+xi.adventurers.onHearFar = function(charId, player, text)
+    local bond = AdventurerBody.bond(charId, player:getID())
+    if not bond.isFriend or not says(text, askJoin) then
+        return
+    end
+
+    local refusal = talk.join(charId, player)
+    player:printToPlayer(refusal or 'On my way!', xi.msg.channel.SYSTEM_3)
 end
 
 return talk

@@ -340,7 +340,9 @@ xi.settings.main =
 
     -- LIVING ADVENTURERS (docs/living-adventurers/design.md)
     ENABLE_ADVENTURERS      = true, -- true/false. Adventurers log in when a player enters their zone.
-    ADVENTURER_LOGOUT_DELAY = 180,   -- Seconds adventurers stay in a zone after its last player leaves.
+    ADVENTURER_COUNT        = 150,  -- How many live in the world. More are created up to this number, none are removed.
+    ADVENTURERS_PER_ZONE    = 12,   -- The most in one zone at a time. Those in your party do not count.
+    ADVENTURER_LOGOUT_DELAY = 180,  -- Seconds adventurers stay in a zone after its last player leaves.
 
     -- DEBUG
     GENERATE_CORE_DUMP = false, -- true/false. Generate core dumps/minidumps on crash.

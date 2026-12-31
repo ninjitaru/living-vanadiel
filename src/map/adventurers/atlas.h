@@ -54,6 +54,13 @@ auto isHuntingGround(xi::ZoneId zoneId, uint8 level) -> bool;
 // The closest one on foot, which can be the zone itself
 auto findHuntingGround(xi::ZoneId from, uint8 level) -> Maybe<xi::ZoneId>;
 
+// The closest few, and the closest city
+auto huntingGrounds(xi::ZoneId from, uint8 level, uint8 count) -> std::vector<xi::ZoneId>;
+auto findCity(xi::ZoneId from) -> Maybe<xi::ZoneId>;
+
+// Leaves an exit out of every route, because of a lock that the zone data does not know
+void block(xi::ZoneId from, xi::ZoneId to);
+
 // The closest wild zone with this monster, by its name in the zone data
 auto findMonster(xi::ZoneId from, const std::string& name) -> Maybe<xi::ZoneId>;
 

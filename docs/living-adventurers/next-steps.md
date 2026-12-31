@@ -13,9 +13,11 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Better gear, fast travel, tips, gifts and farming together (part 4)
 - [ ] Set up the gaming PC (part 1)
 - [ ] Check it in the real game on the PC
-- [ ] One simple quest together
-- [ ] Catching up on time away, and remembering the player
-- [ ] Find the best number of adventurers, and count AI calls before connecting any
+- [x] Crafting, quests for gear, spelling mistakes, friends, 150 people (part 5)
+- [x] Catching up on time away, and remembering the player
+- [x] Find the best number of adventurers
+- [ ] One quest together with the player
+- [ ] Count how often an AI would be called, before connecting any
 
 All of this works without the game. Nobody has seen it in the real game yet. The
 Windows setup steps come from the LandSandBoat guides and have not been tried on the PC.
@@ -126,7 +128,7 @@ server picks up changes to that file without a restart. See [design.md](design.m
 
 | Tests in `scripts/tests/systems/` | What they check |
 |---|---|
-| `adventurers_together.lua` (14) | Personality, following, fighting, levels, jobs, leaving, death |
+| `adventurers_together.lua` (16) | Personality, following, fighting, levels, jobs, leaving, death |
 | `adventurers_travel.lua` (6) | Where monsters are, routes, leaving a city to hunt, travelling unseen |
 | `revive_in_place.lua` (7) | Waiting times, full HP and MP, no EXP loss, adventurers too |
 
@@ -156,7 +158,7 @@ walking one needs `g++`, so use the Docker image.
 | Tests in `scripts/tests/systems/` | What they check |
 |---|---|
 | `adventurers_gear.lua` (7) | Wearing, choosing and buying gear, fastest way, blocked exits |
-| `adventurers_talk.lua` (11) | Questions, shortcut, staying together, gift by trade, farming |
+| `adventurers_talk.lua` (20) | Questions, crafting orders, friends, shortcut, staying together, gift by trade, farming |
 
 ### Try it in the game
 
@@ -168,11 +170,64 @@ If you already had a database, run `py -3 .\tools\dbtool.py update` first.
 - [ ] Accept a gift. A normal trade window should open
 - [ ] Watch one in a city. It should walk to a shop and change clothes
 
+## Part 5: a living world
+
+See [design.md](design.md) for the rules.
+
+| Part | Where |
+|---|---|
+| Who lives there | `scripts/globals/adventurers/people.lua` |
+| Friends, and time away | `bonds.lua` |
+| Getting things, quests, crafting, orders | `work.lua`, `crafting.lua`, `quest_steps.lua` |
+| Spelling mistakes | `words.lua` |
+| Recipes (generated) | `recipes.lua`, by `tools/build_gear_sources.py` |
+
+| Tests in `scripts/tests/systems/` | What they check |
+|---|---|
+| `adventurers_words.lua` (7) | Misspelled places, items, quests and keywords, and small talk |
+| `unattended_quests.lua` (24) | Every quest they can do, from start to reward |
+| `adventurers_life.lua` (7) | 12 per zone, time away, crafting, notice board, locked doors |
+| `crafting/fork_rules.lua` (4) | Ingredients back, critical success |
+
+### How many is best?
+
+Measured with `xi_test` in Docker on the Mac. All of them together use this much of each 400 ms server step:
+
+| Adventurers in the world | Awake near you | Time per step |
+|---|---|---|
+| 12 | 11 | 0.21 ms |
+| 50 | 12 | 0.27 ms |
+| 150 | 12 | 0.27 ms |
+| 300 | 12 | 0.28 ms |
+
+Only those near you cost anything, about 20 MB of memory and no AI tokens. The total is limited by how
+crowded the world should feel, not by speed.
+
+One hour of hunting at level 18 in Valkurm Dunes. One or two runs per size, so read it as a trend:
+
+| Party | EXP per hour | Times the player nearly died |
+|---|---|---|
+| Alone | 2,500 | 83 |
+| 2 | 2,000 | 31 |
+| 3 | 8,000 | 1 |
+| 4 | 8,100 and 11,800 | 2 and 6 |
+| 5 | 8,000 and 12,300 | 1 and 0 |
+| 6 (a full party) | 8,900 and 12,300 | 0 and 2 |
+
+### Try it in the game
+
+Run `py -3 .\tools\dbtool.py update` and rebuild first.
+
+- [ ] Walk through a city. More people should appear, up to 12
+- [ ] Say "be my freind" to one, go to another zone, then `/tell Name come`
+- [ ] Ask one to make something, and trade it the ingredients
+- [ ] Invite five. You should get a healer, a fighter and a black mage
+
 ### Not done yet
 
-- Quests for gear, and loot from battlefields and chests
-- Mission locks on zones, except the few listed by hand
-- Moving on while no player is online at all
+- The other 141 gear quests. They need fights, key items or steps in between
+- Battlefields together
+- Moving on while no player is online at all. They catch up when you meet them
 
 ## Testing without the game
 

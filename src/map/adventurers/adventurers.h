@@ -69,11 +69,14 @@ struct CreateParams
     Maybe<uint8> sociability;
     Maybe<uint8> favouriteJob;
     Maybe<uint8> secondJob;
+    xi::ZoneId   homeZone{}; // it stays there until a player has met it
+    uint8        level{ 1 };
     xi::ZoneId   zoneId{};
     position_t   pos{};
 };
 
-void init(MapNetworking& networking);
+// populate creates the adventurers of scripts/globals/adventurers/people.lua that are missing
+void init(MapNetworking& networking, bool populate);
 
 // Call before the session container goes away
 void shutdown();

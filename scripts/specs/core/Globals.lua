@@ -665,7 +665,7 @@ end
 
 -- Saves a new adventurer and returns its character id, or 0 if it could not be created.
 -- Race, look, nation, favourite job (job), secondJob and the traits from 0 to 100 are random if left out.
----@param params { name: string, zone: xi.zone, race: xi.race?, face: integer?, size: integer?, job: xi.job?, secondJob: xi.job?, nation: xi.nation?, courage: integer?, kindness: integer?, curiosity: integer?, patience: integer?, sociability: integer?, x: number?, y: number?, z: number?, rotation: integer? }
+---@param params { name: string, zone: xi.zone, race: xi.race?, face: integer?, size: integer?, job: xi.job?, secondJob: xi.job?, nation: xi.nation?, courage: integer?, kindness: integer?, curiosity: integer?, patience: integer?, sociability: integer?, level: integer?, home: xi.zone?, x: number?, y: number?, z: number?, rotation: integer? }
 ---@return integer
 function CreateAdventurer(params)
 end
@@ -680,6 +680,13 @@ end
 ---@param charId integer
 ---@return boolean
 function IsAdventurerOnline(charId)
+end
+
+-- The character id of the adventurer with this name, or nil if there is none.
+---@nodiscard
+---@param name string
+---@return integer?
+function GetAdventurerId(name)
 end
 
 -- The saved personality and errand of an adventurer, or nil if there is none with that id.
@@ -707,14 +714,27 @@ end
 ---@field talk fun(charId: integer, npc: CBaseEntity)
 ---@field travelToZone fun(charId: integer, zone: xi.zone|0)
 ---@field startTrip fun(charId: integer, legs: table[])
----@field buy fun(charId: integer, item: xi.item): boolean
+---@field buy fun(charId: integer, item: xi.item, quantity: integer): boolean
+---@field buyFromGuild fun(charId: integer, item: xi.item, quantity: integer): boolean
+---@field craft fun(charId: integer, crystal: xi.item, ingredients: xi.item[]): boolean
+---@field tradeNpc fun(charId: integer, npc: CBaseEntity, items: integer[][]): boolean
+---@field acceptTrade fun(charId: integer): 'none'|'open'
+---@field mail fun(charId: integer, receiverId: integer, item: xi.item, quantity: integer): boolean
+---@field bond fun(charId: integer, playerId: integer): table
+---@field saveBond fun(charId: integer, playerId: integer, bond: table)
+---@field friendsOf fun(playerId: integer): { id: integer, name: string, level: integer, zone: xi.zone, online: boolean }[]
+---@field call fun(charId: integer, player: CBaseEntity): ''|'unknown'|'full'|'here'|'busy'
+---@field pick fun(charId: integer, option: integer)
+---@field online fun(): integer[]
+---@field standStill fun(charId: integer, seconds: integer)
+---@field whereIs fun(charId: integer): xi.zone|0
 ---@field sell fun(charId: integer, slot: integer)
 ---@field treasure fun(charId: integer): { slot: integer, item: xi.item }[]
 ---@field answerTreasure fun(charId: integer, slot: integer, wants: boolean)
----@field offerTrade fun(charId: integer, player: CBaseEntity, item: xi.item)
+---@field offerTrade fun(charId: integer, player: CBaseEntity, item: xi.item, quantity: integer)
 ---@field continueTrade fun(charId: integer): 'waiting'|'open'|'closed'
 ---@field cancelTrade fun(charId: integer)
----@field findPrey fun(charId: integer, range: number, easiest: xi.mobDifficulty, hardest: xi.mobDifficulty, skipId: integer, name: string?): CBaseEntity?
+---@field findPrey fun(charId: integer, range: number, easiest: xi.mobDifficulty, hardest: xi.mobDifficulty, skipId: integer, highest: integer, name: string?): CBaseEntity?
 ---@field findAttacker fun(charId: integer, range: number): CBaseEntity?
 ---@field setErrand fun(charId: integer, errand: string)
 ---@field mindOf fun(charId: integer): table?
@@ -728,6 +748,8 @@ AdventurerBody = {}
 ---@field findHuntingGround fun(from: xi.zone, level: integer): xi.zone|0
 ---@field findMonster fun(from: xi.zone, name: string): xi.zone|0
 ---@field findRoute fun(from: xi.zone, to: xi.zone): xi.zone[]
+---@field huntingGrounds fun(from: xi.zone, level: integer, count: integer): xi.zone[]
+---@field block fun(from: xi.zone, to: xi.zone)
 ---@field exits fun(zone: xi.zone): { exit: integer, to: xi.zone, start: number[], arrival: number[] }[]
 ---@field canRide fun(zone: xi.zone): boolean
 ---@field equipment fun(item: xi.item): { level: integer, jobs: integer, slots: integer, shield: boolean, skill: xi.skill?, damage: integer?, delay: integer?, twoHanded: boolean? }?
