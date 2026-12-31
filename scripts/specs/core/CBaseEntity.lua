@@ -2716,6 +2716,11 @@ end
 function CBaseEntity:hasRaiseTractorMenu()
 end
 
+-- Gets a dead player up at once with full HP and MP, without weakness.
+---@return nil
+function CBaseEntity:revive()
+end
+
 ---@param raiseLevel integer
 ---@return nil
 function CBaseEntity:sendRaise(raiseLevel)

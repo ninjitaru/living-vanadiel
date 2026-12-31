@@ -153,6 +153,35 @@ xi.player.charCreate = function(player)
     player:setNewPlayer(true)                           -- apply new player flag
 end
 
+-- Gets the player up where they fell. Each death in a row makes the wait longer.
+local function reviveInPlace(player, newDeath)
+    local main   = xi.settings.main
+    local streak = player:getCharVar('[Revive]streak')
+    if newDeath then
+        streak = streak + 1
+    end
+
+    local delay = math.min(main.REVIVE_DELAY + math.max(streak - 1, 0) * main.REVIVE_DELAY_STEP, main.REVIVE_DELAY_MAX)
+    if newDeath then
+        player:setCharVar('[Revive]streak', streak, GetSystemTime() + delay + main.REVIVE_STREAK_RESET)
+    end
+
+    player:printToPlayer(string.format('You will get up in %u seconds.', delay), xi.msg.channel.SYSTEM_3)
+
+    -- Someone else may raise them first, and they may die again before this timer ends
+    local death = player:getLocalVar('[Revive]death') + 1
+    player:setLocalVar('[Revive]death', death)
+    player:timer(delay * 1000, function(playerArg)
+        if
+            xi.settings.main.REVIVE_IN_PLACE and
+            playerArg:isDead() and
+            playerArg:getLocalVar('[Revive]death') == death
+        then
+            playerArg:revive()
+        end
+    end)
+end
+
 -- called by core after a player logs into the server or zones
 xi.player.onGameIn = function(player, firstLogin, zoning)
     if not zoning then
@@ -173,6 +202,11 @@ xi.player.onGameIn = function(player, firstLogin, zoning)
             player:messageSpecial(ID.text.ABYSSEA_TIME_OFFSET + 8)
             player:setPos(unpack(xi.abyssea.exitPositions[zoneID]))
         end
+    end
+
+    -- They logged out while dead, which dropped the timer
+    if xi.settings.main.REVIVE_IN_PLACE and player:isDead() then
+        reviveInPlace(player, false)
     end
 
     local zoneID         = player:getZoneID()
@@ -267,6 +301,9 @@ xi.player.onGameIn = function(player, firstLogin, zoning)
 end
 
 xi.player.onPlayerDeath = function(player)
+    if xi.settings.main.REVIVE_IN_PLACE then
+        reviveInPlace(player, true)
+    end
 end
 
 xi.player.onPlayerLevelUp = function(player)

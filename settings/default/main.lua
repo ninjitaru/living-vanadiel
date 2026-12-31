@@ -330,6 +330,14 @@ xi.settings.main =
     DISABLE_INACTIVITY_WATCHDOG = false, -- true/false. If this is enabled, the watchdog which detects if the main loop isn't being ticked will no longer be able to kill the process.
     INACTIVITY_WATCHDOG_PERIOD  = 2000,  -- Time in milliseconds which the inactivity watchdog will wait between ticks of the main loop before potentially killing the target process.
 
+    -- REVIVE IN PLACE
+    -- The dead get up where they fell with full HP and MP, and lose no EXP. Applies to players and adventurers.
+    REVIVE_IN_PLACE     = false, -- true/false.
+    REVIVE_DELAY        = 10,    -- Seconds until the first revival.
+    REVIVE_DELAY_STEP   = 10,    -- Seconds added for each further death in a row.
+    REVIVE_DELAY_MAX    = 120,   -- The longest wait in seconds.
+    REVIVE_STREAK_RESET = 600,   -- Seconds alive after which deaths are counted from the start again.
+
     -- LIVING ADVENTURERS (docs/living-adventurers/design.md)
     ENABLE_ADVENTURERS      = false, -- true/false. Adventurers log in when a player enters their zone.
     ADVENTURER_LOGOUT_DELAY = 180,   -- Seconds adventurers stay in a zone after its last player leaves.

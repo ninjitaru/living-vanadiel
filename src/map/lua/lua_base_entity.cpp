@@ -12884,6 +12884,25 @@ auto CLuaBaseEntity::hasRaiseTractorMenu() -> bool
 }
 
 /************************************************************************
+ *  Function: revive()
+ *  Purpose : Gets a dead player up at once with full HP and MP
+ *  Example : player:revive()
+ *  Notes   : No weakness, and no raise menu to accept
+ ************************************************************************/
+
+void CLuaBaseEntity::revive()
+{
+    auto* PChar = dynamic_cast<CCharEntity*>(m_PBaseEntity);
+    if (PChar == nullptr)
+    {
+        ShowWarning("Invalid entity type calling function (%s).", m_PBaseEntity->getName());
+        return;
+    }
+
+    PChar->Revive();
+}
+
+/************************************************************************
  *  Function: sendRaise()
  *  Purpose : Updates the m_hasRaise private member with the Raise Level
  *  Example : target:sendRaise(1) -- 2, 3 or 4 for R2, R3, Arise
@@ -21176,6 +21195,7 @@ void CLuaBaseEntity::Register()
     SOL_REGISTER("hasRaiseTractorMenu", CLuaBaseEntity::hasRaiseTractorMenu);
 
     SOL_REGISTER("sendRaise", CLuaBaseEntity::sendRaise);
+    SOL_REGISTER("revive", CLuaBaseEntity::revive);
     SOL_REGISTER("sendReraise", CLuaBaseEntity::sendReraise);
     SOL_REGISTER("sendTractor", CLuaBaseEntity::sendTractor);
     SOL_REGISTER("allowSendRaisePrompt", CLuaBaseEntity::allowSendRaisePrompt);

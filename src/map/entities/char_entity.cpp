@@ -2530,6 +2530,7 @@ void CCharEntity::Die()
     setBlockingAid(false);
 
     if (params.losesExp &&
+        !settings::get<bool>("main.REVIVE_IN_PLACE") &&
         (PBattlefield == nullptr || (PBattlefield->GetRuleMask() & RULES_LOSE_EXP) == RULES_LOSE_EXP) &&
         GetMLevel() >= settings::get<uint8>("map.EXP_LOSS_LEVEL"))
     {
@@ -2610,6 +2611,26 @@ void CCharEntity::Raise()
     PAI->Accept_Raise();
 
     SetDeathTime(timer::time_point::min());
+}
+
+void CCharEntity::Revive()
+{
+    TracyZoneScoped;
+
+    if (!isDead())
+    {
+        return;
+    }
+
+    // Without a raise pending, Raise() skips the weakness and the partial HP
+    m_hasRaise    = 0;
+    m_hasArise    = false;
+    m_weaknessLvl = 0;
+    Raise();
+
+    addHP(GetMaxHP());
+    addMP(GetMaxMP());
+    updatemask |= UPDATE_HP;
 }
 
 void CCharEntity::SetDeathTime(timer::time_point timestamp)

@@ -780,6 +780,7 @@ public:
     void Die() override;
     void Die(timer::duration _duration, DeathParams params = {});
     void Raise();
+    void Revive(); // Gets up at once with full HP and MP, without weakness
 
     auto nextDeath() const -> const Maybe<DeathParams>&;
     void setNextDeath(Maybe<DeathParams> params);
