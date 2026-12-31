@@ -664,7 +664,8 @@ function math.randomFloat(lower, upper)
 end
 
 -- Saves a new adventurer and returns its character id, or 0 if it could not be created.
----@param params { name: string, zone: xi.zone, race: xi.race?, face: integer?, size: integer?, job: xi.job?, nation: xi.nation?, x: number?, y: number?, z: number?, rotation: integer? }
+-- Race, look, nation, favourite job (job), secondJob and the traits from 0 to 100 are random if left out.
+---@param params { name: string, zone: xi.zone, race: xi.race?, face: integer?, size: integer?, job: xi.job?, secondJob: xi.job?, nation: xi.nation?, courage: integer?, kindness: integer?, curiosity: integer?, patience: integer?, sociability: integer?, x: number?, y: number?, z: number?, rotation: integer? }
 ---@return integer
 function CreateAdventurer(params)
 end
@@ -680,3 +681,40 @@ end
 ---@return boolean
 function IsAdventurerOnline(charId)
 end
+
+-- The saved personality and errand of an adventurer, or nil if there is none with that id.
+---@nodiscard
+---@param charId integer
+---@return { courage: integer, kindness: integer, curiosity: integer, patience: integer, sociability: integer, favouriteJob: xi.job, secondJob: xi.job, errand: string, errandSince: integer }?
+function GetAdventurerMind(charId)
+end
+
+-- What scripts/globals/adventurers.lua can make an adventurer do. The first argument is its character id.
+---@class AdventurerBody
+---@field attack fun(charId: integer, target: CBaseEntity)
+---@field disengage fun(charId: integer)
+---@field cast fun(charId: integer, target: CBaseEntity, spellId: integer)
+---@field weaponSkill fun(charId: integer, target: CBaseEntity, skillId: integer)
+---@field goHome fun(charId: integer)
+---@field follow fun(charId: integer, leaderId: integer, distance: number)
+---@field travel fun(charId: integer, x: number, y: number, z: number)
+---@field roam fun(charId: integer, moveOn: boolean)
+---@field rest fun(charId: integer, on: boolean)
+---@field leaveParty fun(charId: integer)
+---@field changeJob fun(charId: integer, job: xi.job)
+---@field say fun(charId: integer, message: string)
+---@field travelToZone fun(charId: integer, zone: xi.zone|0)
+---@field findPrey fun(charId: integer, range: number, easiest: xi.mobDifficulty, hardest: xi.mobDifficulty, skipId: integer): CBaseEntity?
+---@field findAttacker fun(charId: integer, range: number): CBaseEntity?
+---@field setErrand fun(charId: integer, errand: string)
+---@field isAdventurer fun(charId: integer): boolean
+AdventurerBody = {}
+
+-- Where monsters live and how to walk there. Zones are 0 when there is none.
+---@class AdventurerAtlas
+---@field isWild fun(zone: xi.zone): boolean
+---@field isHuntingGround fun(zone: xi.zone, level: integer): boolean
+---@field findHuntingGround fun(from: xi.zone, level: integer): xi.zone|0
+---@field findMonster fun(from: xi.zone, name: string): xi.zone|0
+---@field findRoute fun(from: xi.zone, to: xi.zone): xi.zone[]
+AdventurerAtlas = {}

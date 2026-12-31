@@ -1,6 +1,7 @@
 -----------------------------------
 -- func: addadventurer <name> (race) (job)
--- desc: Creates an adventurer where you stand. Needs ENABLE_ADVENTURERS to log in.
+-- desc: Creates an adventurer where you stand. Race, favourite job and personality are random if left out.
+--     : Needs ENABLE_ADVENTURERS to log in.
 -----------------------------------
 ---@type TCommand
 local commandObj = {}
@@ -21,8 +22,8 @@ commandObj.onTrigger = function(player, name, race, job)
     local charId = CreateAdventurer(
         {
             name     = name,
-            race     = race or xi.race.HUME_M,
-            job      = job or xi.job.WAR,
+            race     = race,
+            job      = job,
             nation   = player:getNation(),
             zone     = player:getZoneID(),
             x        = pos.x,

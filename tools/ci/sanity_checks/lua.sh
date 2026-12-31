@@ -106,8 +106,11 @@ global_objects=(
     GetFirstID
     GetTableOfIDs
 
+    AdventurerAtlas
+    AdventurerBody
     CreateAdventurer
     DeleteAdventurer
+    GetAdventurerMind
     IsAdventurerOnline
 
     LoadExpDifficultyCurves

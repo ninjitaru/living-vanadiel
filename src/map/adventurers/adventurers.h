@@ -24,6 +24,7 @@
 #include "common/cbasetypes.h"
 #include "common/mmo.h"
 #include "common/timer.h"
+#include "common/types/maybe.h"
 
 #include "data/enums/zone.h"
 
@@ -41,16 +42,35 @@ class MapNetworking;
 namespace adventurers
 {
 
+// Traits run from 0 to 100. Nothing changes these after creation.
+struct Personality
+{
+    uint8 courage{};
+    uint8 kindness{};
+    uint8 curiosity{};
+    uint8 patience{};
+    uint8 sociability{};
+    uint8 favouriteJob{};
+    uint8 secondJob{};
+};
+
+// Whatever is left empty is rolled at random
 struct CreateParams
 {
-    std::string name;
-    uint8       race{ 1 };
-    uint8       face{ 0 };
-    uint8       size{ 0 };
-    uint8       job{ 1 };
-    uint8       nation{ 0 };
-    xi::ZoneId  zoneId{};
-    position_t  pos{};
+    std::string  name;
+    Maybe<uint8> race;
+    Maybe<uint8> face;
+    Maybe<uint8> size;
+    Maybe<uint8> nation;
+    Maybe<uint8> courage;
+    Maybe<uint8> kindness;
+    Maybe<uint8> curiosity;
+    Maybe<uint8> patience;
+    Maybe<uint8> sociability;
+    Maybe<uint8> favouriteJob;
+    Maybe<uint8> secondJob;
+    xi::ZoneId   zoneId{};
+    position_t   pos{};
 };
 
 void init(MapNetworking& networking);
