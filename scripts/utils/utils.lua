@@ -1125,12 +1125,24 @@ function utils.selectFromLootGroups(actor, lootTable)
     end
 
     for i, lootGroup in ipairs(lootTable) do
+        local listed = 0
+        for _, entry in pairs(lootGroup) do
+            listed = listed + (type(entry) == 'table' and entry.weight or 0)
+        end
+
+        -- The rare ones of a group get a fair share as well, see map.DROP_RATE_MINIMUM
+        local fairShare = math.floor(listed * (xi.settings.map.DROP_RATE_MINIMUM or 0) / 100)
+        local function shareOf(entry)
+            local isSomething = entry.weight > 0 and entry.itemId and entry.itemId ~= 0
+            return isSomething and math.max(entry.weight, fairShare) or entry.weight
+        end
+
         local max = 0
 
         -- not ipairs because we might have string keys alongside the individual items in each lootGroup
         for j, entry in pairs(lootGroup) do
             if type(entry) == 'table' then
-                max = max + entry.weight
+                max = max + shareOf(entry)
 
                 if entry.itemId == nil then
                     print(fmt('[ERROR] Player ({}) has encountered nil item at index {} of lootGroup with index {}', actor:getName(), j, i))
@@ -1146,7 +1158,7 @@ function utils.selectFromLootGroups(actor, lootTable)
 
             for _, entry in pairs(lootGroup) do
                 if type(entry) == 'table' then
-                    current = current + entry.weight
+                    current = current + shareOf(entry)
 
                     if current >= roll then
                         -- xi.item.NONE gives a chance to drop nothing from a group

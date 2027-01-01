@@ -15,6 +15,8 @@ describe('Odqan', function()
     end
 
     before_each(function()
+        -- His own timer, without the limit of this fork
+        xi.test.world:setSetting('map.NM_RESPAWN_MAX', 0)
         player = xi.test.world:spawnPlayer()
         player:gotoZone(xi.zone.MISAREAUX_COAST)
         player:setUnkillable(true)

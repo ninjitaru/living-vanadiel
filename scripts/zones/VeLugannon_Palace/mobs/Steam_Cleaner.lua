@@ -22,7 +22,7 @@ entity.onAdditionalEffect = function(mob, target, damage)
 end
 
 entity.onMobDespawn = function(mob)
-    SetServerVariable('[POP]SteamCleaner', GetSystemTime() + 7200) -- Lottery opens after 2 hours.
+    SetServerVariable('[POP]SteamCleaner', GetSystemTime() + xi.mob.nmCooldown(7200)) -- Lottery opens after 2 hours.
 end
 
 return entity

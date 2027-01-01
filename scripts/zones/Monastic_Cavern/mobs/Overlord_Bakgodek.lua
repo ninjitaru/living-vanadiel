@@ -36,7 +36,7 @@ end
 entity.onMobDespawn = function(mob)
     -- reset hqnm system back to the nm placeholder
     local nqId = mob:getID() - 1
-    SetServerVariable('[POP]Overlord_Bakgodek', GetSystemTime() + 259200) -- 3 days
+    SetServerVariable('[POP]Overlord_Bakgodek', GetSystemTime() + xi.mob.nmCooldown(259200)) -- 3 days
     SetServerVariable('[PH]Overlord_Bakgodek', 0)
     DisallowRespawn(mob:getID(), true)
     DisallowRespawn(nqId, false)

@@ -48,6 +48,9 @@ describe('Treasure Hunter', function()
     end)
 
     it('increases drop rates #long', function()
+        xi.test.world:setSetting('map.DROP_RATE_MULTIPLIER', 1)
+        xi.test.world:setSetting('map.DROP_RATE_MINIMUM', 0)
+
         player:addItem(xi.item.THIEFS_KNIFE)
         player:equipItem(xi.item.THIEFS_KNIFE, nil, xi.slot.MAIN)
         player:addItem(xi.item.ASSASSINS_ARMLETS)

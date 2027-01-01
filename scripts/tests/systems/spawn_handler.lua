@@ -275,6 +275,7 @@ describe('Spawn Handler', function()
     -- Xolotl in Attohwa Chasm: night spawn with 21-24 hour respawn timer
     describe('timed night spawns', function()
         it('does not respawn killed Xolotl on next night', function()
+            xi.test.world:setSetting('map.NM_RESPAWN_MAX', 0)
             player:gotoZone(xi.zone.ATTOHWA_CHASM)
             xi.test.world:setVanaTime(22, 0)
 

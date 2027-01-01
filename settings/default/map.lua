@@ -215,8 +215,14 @@ xi.settings.map =
     -- Enable/disable shared blood pact timer
     BLOOD_PACT_SHARED_TIMER = false,
 
-    -- Adjust mob drop rate. Acts as a multiplier, so default is 1.
-    DROP_RATE_MULTIPLIER = 1.0,
+    -- Adjust mob drop rate. Acts as a multiplier. (Retail = 1)
+    DROP_RATE_MULTIPLIER = 3.0,
+
+    -- Nothing that can drop is rarer than this, in percent. Also when a monster or battlefield drops one of several items. (Retail = 0)
+    DROP_RATE_MINIMUM = 10,
+
+    -- The longest wait in seconds for a notorious monster to come back. 0 for no limit. (Retail = 0)
+    NM_RESPAWN_MAX = 1800,
 
     -- Multiplier for gil naturally dropped by mobs. Does not apply to the bonus gil from all_mobs_gil_bonus. Default is 1.0.
     MOB_GIL_MULTIPLIER = 1.0,

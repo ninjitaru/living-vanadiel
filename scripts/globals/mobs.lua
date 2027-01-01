@@ -119,6 +119,14 @@ local function getNmId(phList, phId)
     return nmId
 end
 
+-- How long a notorious monster stays away, with the limit from the settings
+---@param seconds integer
+---@return integer
+xi.mob.nmCooldown = function(seconds)
+    local longest = xi.settings.map.NM_RESPAWN_MAX or 0
+    return longest > 0 and math.min(seconds, longest) or seconds
+end
+
 -- potential lottery placeholder was killed
 ---@param ph CBaseEntity
 ---@param phNmId integer|table
@@ -185,6 +193,8 @@ xi.mob.phOnDespawn = function(ph, phNmId, chance, cooldown, params)
     if xi.settings.main.NM_LOTTERY_COOLDOWN then
         cooldown = xi.settings.main.NM_LOTTERY_COOLDOWN >= 0 and (cooldown * xi.settings.main.NM_LOTTERY_COOLDOWN) or cooldown
     end
+
+    cooldown = xi.mob.nmCooldown(cooldown)
 
     local pop = nm:getLocalVar('pop')
 

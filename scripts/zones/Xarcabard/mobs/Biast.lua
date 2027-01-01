@@ -17,7 +17,7 @@ entity.onAdditionalEffect = function(mob, target, damage)
 end
 
 entity.onMobDespawn = function(mob)
-    SetServerVariable('[POP]Biast', GetSystemTime() + 75600) -- 21 hour
+    SetServerVariable('[POP]Biast', GetSystemTime() + xi.mob.nmCooldown(75600)) -- 21 hour
     DisallowRespawn(mob:getID()-1, false)
     GetMobByID(mob:getID()-1):setRespawnTime(GetMobRespawnTime(mob:getID()-1))
 end

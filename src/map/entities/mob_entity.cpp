@@ -1136,10 +1136,28 @@ void CMobEntity::DropItems(CCharEntity* PChar)
         // clang-format off
         loot.ForEachGroup([&](const DropGroup_t& group)
         {
-            uint16 total = 0;
+            uint32 listed = 0;
             for (const DropItem_t& item : group.Items)
             {
-                total += item.DropRate;
+                listed += item.DropRate;
+            }
+
+            // The rare ones of a group get a fair share as well
+            const uint32 fairShare = static_cast<uint32>(listed * settings::get<float>("map.DROP_RATE_MINIMUM") / 100.0f);
+            const auto   shareOf   = [fairShare](const DropItem_t& item) -> uint32
+            {
+                if (item.DropRate == 0)
+                {
+                    return 0;
+                }
+
+                return std::max<uint32>(item.DropRate, fairShare);
+            };
+
+            uint32 total = 0;
+            for (const DropItem_t& item : group.Items)
+            {
+                total += shareOf(item);
             }
 
             uint16 groupDropRate = group.GroupRate * 10;
@@ -1150,21 +1168,21 @@ void CMobEntity::DropItems(CCharEntity* PChar)
             }
 
             // Determine if this group should drop an item.
-            if (groupDropRate > 0 && (1 + xirand::GetRandomNumber(10000)) <= groupDropRate * settings::get<float>("map.DROP_RATE_MULTIPLIER"))
+            if (1 + xirand::GetRandomNumber(10000) <= charutils::AdjustDropRate(groupDropRate))
             {
-                // Each item in the group is given its own weight range which is the previous value to the previous value + item.DropRate
+                // Each item in the group is given its own weight range which is the previous value to the previous value + its share
                 // Such as 2 items with drop rates of 200 and 800 would be 0-199 and 200-999 respectively
-                uint16 previousRateValue = 0;
-                uint16 itemRoll          = xirand::GetRandomNumber(total);
+                uint32 previousRateValue = 0;
+                uint32 itemRoll          = xirand::GetRandomNumber(total);
                 for (const DropItem_t& item : group.Items)
                 {
-                    if (itemRoll < previousRateValue + item.DropRate)
+                    if (itemRoll < previousRateValue + shareOf(item))
                     {
                         AddItemToPool(item.ItemID);
 
                         break;
                     }
-                    previousRateValue += item.DropRate;
+                    previousRateValue += shareOf(item);
                 }
             }
         });
@@ -1179,7 +1197,7 @@ void CMobEntity::DropItems(CCharEntity* PChar)
                 itemDropRate = thDropRateFunction(m_THLvl, itemDropRate);
             }
 
-            if (itemDropRate > 0 && (1 + xirand::GetRandomNumber(10000)) <= itemDropRate * settings::get<float>("map.DROP_RATE_MULTIPLIER"))
+            if (1 + xirand::GetRandomNumber(10000) <= charutils::AdjustDropRate(itemDropRate))
             {
                 AddItemToPool(item.ItemID);
             }

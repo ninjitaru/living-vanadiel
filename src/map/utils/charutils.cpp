@@ -4530,6 +4530,18 @@ void DistributeGil(CCharEntity* PChar, CMobEntity* PMob)
     }
 }
 
+auto AdjustDropRate(const uint16 dropRate) -> uint16
+{
+    if (dropRate == 0)
+    {
+        return 0;
+    }
+
+    const float raised  = dropRate * settings::get<float>("map.DROP_RATE_MULTIPLIER");
+    const float minimum = settings::get<float>("map.DROP_RATE_MINIMUM") * 100.0f;
+    return static_cast<uint16>(std::clamp(std::max(raised, minimum), 0.0f, 10000.0f));
+}
+
 void DistributeItem(CCharEntity* PChar, CBaseEntity* PEntity, uint16 itemid, uint16 dropRate)
 {
     TracyZoneScoped;
@@ -4542,7 +4554,7 @@ void DistributeItem(CCharEntity* PChar, CBaseEntity* PEntity, uint16 itemid, uin
         thDropRate = thDropRateFunction(PMob->m_THLvl, thDropRate);
     }
 
-    if (thDropRate > 0 && (1 + xirand::GetRandomNumber(10000)) <= thDropRate * settings::get<float>("map.DROP_RATE_MULTIPLIER"))
+    if (1 + xirand::GetRandomNumber(10000) <= AdjustDropRate(thDropRate))
     {
         PChar->PTreasurePool->addItem(itemid, PEntity);
     }

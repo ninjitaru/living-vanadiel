@@ -115,7 +115,16 @@ void SpawnHandler::registerForRespawn(CMobEntity* PMob, const Maybe<timer::durat
         return;
     }
 
-    const timer::duration   duration  = respawnTime.value_or(PMob->m_RespawnTime);
+    timer::duration duration = respawnTime.value_or(PMob->m_RespawnTime);
+
+    // Nobody has to wait for days to meet a notorious monster
+    const auto longest     = std::chrono::seconds(settings::get<uint32>("map.NM_RESPAWN_MAX"));
+    const bool isNotorious = (PMob->m_Type & xi::MobType::Notorious) != xi::MobType::Normal;
+    if (isNotorious && longest > 0s)
+    {
+        duration = std::min<timer::duration>(duration, longest);
+    }
+
     const timer::time_point respawnAt = timer::now() + duration;
 
     if (auto slot = PMob->GetSpawnSlot())
