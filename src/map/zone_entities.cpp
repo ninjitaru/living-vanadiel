@@ -120,6 +120,15 @@ CZoneEntities::CZoneEntities(Scheduler& scheduler, MapConfig config, CZone* zone
 
 CZoneEntities::~CZoneEntities()
 {
+    // Mobs and allies hate each other, so they let go of each other while all of them still exist
+    for (const EntityList_t* list : { &m_allyList, &m_mobList })
+    {
+        FOR_EACH_PAIR_CAST_SECOND(CMobEntity*, PMob, *list)
+        {
+            PMob->PEnmityContainer->Clear();
+        }
+    }
+
     for (auto ally : m_allyList)
     {
         destroy(ally.second);
@@ -623,17 +632,21 @@ void CZoneEntities::DecreaseZoneCounter(CCharEntity* PChar)
         m_zone->battlefieldHandler()->RemoveFromBattlefield(PChar, PChar->PBattlefield, BATTLEFIELD_LEAVE_CODE_WARPDC);
     }
 
-    FOR_EACH_PAIR_CAST_SECOND(CMobEntity*, PCurrentMob, m_mobList)
+    // Battlefield allies are mobs too, and keep enmity towards those they fought next to
+    for (const EntityList_t* list : { &m_mobList, &m_allyList })
     {
-        PCurrentMob->PEnmityContainer->LogoutReset(PChar->id);
-        if (PCurrentMob->m_OwnerID.UniqueNo == PChar->id)
+        FOR_EACH_PAIR_CAST_SECOND(CMobEntity*, PCurrentMob, *list)
         {
-            PCurrentMob->m_OwnerID.clean();
-            PCurrentMob->updatemask |= UPDATE_STATUS;
-        }
-        if (PCurrentMob->battleTarget() == PChar)
-        {
-            PCurrentMob->setBattleTarget(std::nullopt);
+            PCurrentMob->PEnmityContainer->LogoutReset(PChar->id);
+            if (PCurrentMob->m_OwnerID.UniqueNo == PChar->id)
+            {
+                PCurrentMob->m_OwnerID.clean();
+                PCurrentMob->updatemask |= UPDATE_STATUS;
+            }
+            if (PCurrentMob->battleTarget() == PChar)
+            {
+                PCurrentMob->setBattleTarget(std::nullopt);
+            }
         }
     }
 
