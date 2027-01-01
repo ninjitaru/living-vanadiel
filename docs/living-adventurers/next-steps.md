@@ -17,6 +17,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Catching up on time away, and remembering the player
 - [x] Find the best number of adventurers
 - [x] Quests together, skillchains, level sync and a safer revive (part 6)
+- [x] A tank, places for everyone and borrowed gear, so a party wins boss fights (part 7)
 - [x] Count how often an AI would be called, before connecting any
 - [ ] Read that count after some real playing, then decide
 
@@ -265,7 +266,7 @@ their weapon, and nobody wears armor.
 | Level 75, ultimate weapons | 45 of 48 | 47 of 48 | 164 | 145 |
 | Level 50, normal | 36 of 36 | 36 of 36 | 95 | 94 |
 
-Casters fall first in most of the hard ones, because nobody uses Provoke yet. That is the next thing to improve.
+Casters fell first in most of the hard ones, because nobody used Provoke. Part 7 is about that.
 
 ### Would an AI be worth it?
 
@@ -284,6 +285,43 @@ variable `[Adventurers]unknownChat`. To see it:
 - [ ] Keep 1000 TP next to one. It should open and tell you what to use
 - [ ] Say "help me with The Seamstress" to one near San d'Oria
 - [ ] Fall among aggressive monsters. You should get up somewhere quiet
+
+## Part 7: winning boss fights
+
+See "Who does what in a fight" in [design.md](design.md).
+
+| Part | Where |
+|---|---|
+| Who takes which job, and who is in front | `scripts/globals/adventurers/roles.lua` |
+| Job abilities | `scripts/globals/adventurers/abilities.lua` |
+| Everything casters do besides damage and cures | `scripts/globals/adventurers/magic.lua` |
+| Borrowed gear | `scripts/globals/adventurers/gear.lua` |
+| Where to stand | `keepAway` and `takePlace` in `scripts/globals/adventurers.lua` |
+| Tests (7) | `scripts/tests/systems/adventurers_roles.lua` |
+| Fights to measure it | `scripts/tests/benchmarks/adventurer_fights.lua`, run by `tools/adventurer_fights.sh` |
+
+One player who only hits, and five adventurers who choose their own jobs. Everyone wears ordinary gear of their level.
+The monsters are real ones, 3 to 6 levels above the party, and nobody gets up again during a fight.
+
+| Fights | Before | After |
+|---|---|---|
+| Normal monsters, 9 kinds | 52 of 54 | 144 of 144 |
+| Bosses, the 9 used while improving it | 25 of 54 | 142 of 144 |
+| Bosses, 9 others it had never met | 44 of 54 | 132 of 144 |
+
+- **The hard ones.** Bloodtear Baldurf 4 of 16, or 19 of 48 over three rounds, and Waraxe Beak 14 of 16. All others were
+  won every time.
+- **Giants.** Players used to bring more than one party for these, so they are not in the table. Serket 16 of 16,
+  Simurgh 14 of 16, King Vinegarroon 0 of 16.
+- **Help with skillchains.** When the player also uses the weapon skills they ask for, the party wins just as often: 278 of
+  288 bosses either way, measured just before the last small change. Long fights end about 10 to 20% sooner.
+- **Luck.** With 16 fights each, one boss can easily be 10% better or worse than it looks here.
+
+### Try it in the game
+
+- [ ] Invite five at level 30 or above. One should say that it changes jobs, and use Provoke
+- [ ] Look where they stand in a fight: one in front, fighters behind, mages away from it
+- [ ] Jump down a ledge. They should turn up next to you after about 12 seconds
 
 ## Testing without the game
 

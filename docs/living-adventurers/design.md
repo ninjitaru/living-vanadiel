@@ -57,8 +57,10 @@ Each job has its own level and progresses through normal EXP. An adventurer chan
 helps. Unlike a player, it does not need a Mog House for this.
 
 In your party they fill what is missing, in this order: a healer, someone in front, a black mage from
-four members up, and a second healer from five up. They bring that job at the level of their best one,
-but not above yours. This is a deliberate shortcut: without it, a full party often had no healer.
+four members up, and a second healer from five up. From level 30 the one in front is a paladin, which
+they only are for a party. From level 18 everyone has a support job at half their level. They bring that
+job at the level of their best one, but not above yours. This is a deliberate shortcut: without it, a full
+party often had no healer. Whenever someone comes or leaves, they look again at what is missing.
 
 ## Knowing the world
 
@@ -128,6 +130,9 @@ What they do with it:
 - They check what they carry about every 15 seconds and wear the best of it.
 - They sell what they have outgrown when they visit a shop.
 - Alone they take all loot. In your party they leave anything that suits you.
+- **Borrowed gear.** Someone who takes another job for your party has nothing to wear for it. They borrow ordinary
+  equipment of their level: from shops, guilds, common monsters and crafters of about that level. It is signed
+  "Borrowed", so they never give, trade or sell it, and it is gone after the party.
 
 ## Crafting
 
@@ -292,6 +297,24 @@ Every player also gets help on the screen (`skillchain_help.lua`), alone too. Ba
 of your weapon skills links, what it makes and how much it adds, and what a burst is worth. Chat
 lines say the same, and why one did not work. Choose with `!chains on`, `bars`, `chat` or `off`.
 The server can not change the menus of the game, so it can not be shown inside the weapon skill list.
+
+### Who does what in a fight
+
+With three or more members everyone has a place. Two people fight side by side.
+
+- **In front** (`roles.lua`, `abilities.lua`). The paladin uses Provoke and Flash whenever they are ready, cures itself and
+  others to keep the attention of the monster, and uses Sentinel, Rampart, Shield Bash and Invincible when it is hurt. The
+  others wait 4 seconds before they start. A second warrior only provokes when the monster goes for a mage.
+- **Fighters** stand behind or beside the monster, because a breath hits everyone in front of it. One that the monster
+  turns to stops hitting until the paladin has it back, and steps away below 55% HP.
+- **At the back** (`magic.lua`). Mages stay 12 to 19 yalms away, where they see the monster and reach the paladin. They sit
+  down when there is nothing to do, and get up when someone needs them.
+- **Healers** keep up Protect, Shell, Haste, Refresh and Regen, and take away what hurts the most first. Against a monster that
+  casts, they raise the barrier against its element. A black mage cures too once both healers are low on MP.
+- **Stopping spells.** Stun and Shield Bash are kept for spells that hit everyone or take long to cast.
+- **Attention.** Before a big spell, a black mage works out whether the monster would turn to them, and waits if so.
+
+Someone who can not reach you, for example after you dropped from a ledge, turns up next to you after 12 seconds.
 
 ## Creating a pretend player
 
