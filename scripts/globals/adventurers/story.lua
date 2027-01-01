@@ -92,7 +92,10 @@ local function index()
 
     story.containers = {}
     story.byLog      = {}
-    for _, file in ipairs(GetContainerFilenamesList()) do
+    -- This is a C++ list. ipairs can not walk it with the LuaJIT for Windows.
+    local files = GetContainerFilenamesList()
+    for i = 1, #files do
+        local file      = files[i]
         local container = utils.prequire(file)
         if
             type(container) == 'table' and
