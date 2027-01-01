@@ -42,8 +42,9 @@ An adventurer is always in one of three states:
 Both are chosen when an adventurer is created, and then kept:
 
 - **Five traits from 0 to 100:** courage, kindness, curiosity, patience and sociability.
-- **A race**, and a favourite and a second job. Kind ones lean to healing, brave ones to fighting,
-  curious ones to magic.
+- **A race**, and a favourite and a second job. The special ones have jobs that go well together, so every nation has
+  someone to heal, someone for the front and someone to support. All others get the job that the fewest people have. That
+  way each of the 22 jobs has 6 or 7 people.
 
 | Trait | What it changes |
 |---|---|
@@ -56,11 +57,28 @@ Both are chosen when an adventurer is created, and then kept:
 Each job has its own level and progresses through normal EXP. An adventurer changes job when that
 helps. Unlike a player, it does not need a Mog House for this.
 
-In your party they fill what is missing, in this order: a healer, someone in front, a black mage from
-four members up, and a second healer from five up. From level 30 the one in front is a paladin, which
-they only are for a party. From level 18 everyone has a support job at half their level. They bring that
-job at the level of their best one, but not above yours. This is a deliberate shortcut: without it, a full
-party often had no healer. Whenever someone comes or leaves, they look again at what is missing.
+In your party they fill what is missing, in this order:
+
+| Place | From how many people | Best first |
+|---|---|---|
+| Healer | 1 | White mage, scholar, red mage |
+| In front | 3 | Paladin, rune fencer, ninja. Below level 30 a warrior |
+| Backer | 4 | Black mage, geomancer, bard, corsair, dancer |
+| Helper, who also heals | 5 | Red mage, scholar, summoner, white mage |
+| Damage | 6 | Dragoon, then all others |
+
+Someone whose favourite job fits the free place keeps it, so a bard stays a bard. The order of the backers and of damage
+comes from our own fights, see part 9 of [next-steps.md](next-steps.md). The other 16 jobs are open from level 30, or to
+those who like them best. Whenever someone comes or leaves, they look again at what is missing.
+
+From level 18 everyone has a support job at half their level. They choose it for the situation: a warrior behind a paladin
+is part samurai, and a black mage without a healer nearby is part white mage. They bring a job at the level of their best
+one, but not above yours. This is a deliberate shortcut: without it, a full party often had no healer.
+
+### After level 75
+
+`growth.lua`. Merit points begin at 75 and job points at 99, as for players. Each job has its own list of what to spend them
+on first. While nobody is around they earn 1.5 merits and 4 job points an hour.
 
 ## Knowing the world
 
@@ -118,6 +136,8 @@ delay and how well the job knows that weapon.
 | Way | What they do |
 |---|---|
 | Shop, guild, common monster | Get it themselves |
+| Sparks of Eminence | Trade them for it themselves, or tell you who has it and how many you have. They earn 400 an hour |
+| A.M.A.N. Trove, item level 119 | Get something from it about every 12 days. Tell you how to get in |
 | Quest | Do it themselves if it is one of the 23 in `quest_steps.lua`. Tell you about the others |
 | Craft | Make it, or ask on the notice board |
 | Chest | Tell you, and offer to farm the key together |
@@ -358,7 +378,17 @@ With three or more members everyone has a place. Two people fight side by side.
 - **Stopping spells.** Stun and Shield Bash are kept for spells that hit everyone or take long to cast.
 - **Attention.** Before a big spell, a black mage works out whether the monster would turn to them, and waits if so.
 
-Someone who can not reach you, for example after you dropped from a ledge, turns up next to you after 12 seconds.
+- **What each job is for** (`plays.lua`, `pets.lua`). Lists of rules: on whom, when and what, and the first that fits is used.
+  Trusts work in a similar way, but these also see what the others do, so two bards do not sing the same song. There are
+  songs, rolls, geomancy, runes, dances, shadows, stances, pets, blue magic, bows and guns.
+- **Keeping others asleep.** A second monster that attacks is put to sleep by whoever can, bards first.
+- **The ability of two hours** is used once in a fight with a boss, after the one in front has its attention. Those that save a
+  life wait until they have to.
+- **Battlefields** (`arena.lua`). They know whom to beat first where that matters, and say so. Before something that hits
+  everyone at a known percent of its HP, they stop until everyone has healed, and ask you to stop as well.
+
+Someone who can not reach you, for example after you dropped from a ledge, turns up next to you after 12 seconds. In a fight the same
+happens to someone who can not get to the monster that you stand next to.
 
 ## Creating a pretend player
 

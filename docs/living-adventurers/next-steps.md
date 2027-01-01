@@ -19,6 +19,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Quests together, skillchains, level sync and a safer revive (part 6)
 - [x] A tank, places for everyone and borrowed gear, so a party wins boss fights (part 7)
 - [x] More drops, missions and battlefields together, friendship, and AI chat with a fixed budget (part 8)
+- [x] All 22 jobs, support jobs, level 99, merits, sparks gear (part 9)
 - [ ] Try AI chat with a real account. Only a pretend one was tested
 
 All of this works without the game. Nobody has seen it in the real game yet. The
@@ -379,6 +380,91 @@ Optional. Without it they use their written lines. It costs money: at most 2.5 U
 - [ ] Ask "do you remember when we met?" the next day
 - [ ] Become friends, log out for a day, and see who writes first
 - [ ] Count drops for an evening. Too many? Lower `DROP_RATE_MULTIPLIER`
+
+## Part 9: all jobs, and the highest level
+
+| Part | Where |
+|---|---|
+| Who takes which place, support jobs | `scripts/globals/adventurers/roles.lua` |
+| What each job does in a fight | `plays.lua` and `pets.lua` next to it |
+| Merit and job points, sparks | `growth.lua` |
+| Whom to fight first in a battlefield, and when to wait | `arena.lua` |
+| Food, ammunition, tools | `supplies.lua` |
+| Tests | `adventurers_plays` (22), `adventurers_roles` (10), `adventurers_growth` (3), `adventurers_arena` (4) |
+
+### Do they win?
+
+One player who only hits, and five who choose their own jobs, at least 8 fights of each kind. Nobody gets up again in these:
+
+| Fights | Won |
+|---|---|
+| Normal monsters at 30, 50, 75 and 99, 16 kinds | 128 of 128 |
+| Bosses at 30, 50 and 75, 18 kinds | 136 of 144. 7 of the 8 losses were to Bloodtear Baldurf |
+| Bosses at 99 with 50,000 to 100,000 HP, 8 kinds: Fafnir, Nidhogg, Behemoth, King Behemoth, Kirin, Cerberus, Khimaira, Tiamat | 63 of 64 |
+| Serket and Simurgh at 75 | 14 of 16 |
+| Story battlefields, 12 kinds | 104 of 104 |
+| One to be Feared | 7 of 8 |
+| The Celestial Nexus | 2 of 8 |
+| Dawn | 5 of 8 |
+| King Vinegarroon | 0 of 8 |
+
+With the revive of this fork, which is how you play:
+
+| Fights | Won |
+|---|---|
+| Story battlefields, all 16 kinds | 127 of 128 |
+| Waraxe Beak and Simurgh | 24 of 24 |
+| Bloodtear Baldurf | 13 of 16 |
+
+- **These replace the numbers of parts 7 and 8.** Until part 9 the clock that monsters look at stood still in these fights, so
+  some never landed, changed or used their strongest ability. That was a fault of the benchmark, not of the server.
+- **King Vinegarroon** is not for six people of level 75. The kills that players wrote about took 15 or more.
+- **Random jobs** work too: 208 of 216 over a similar list, without King Vinegarroon. That was before the clock was right.
+
+### What was wrong on the way
+
+- **Shooting needs a clear view**, hitting does not. Behind a rock a corsair fought on without a single shot. They now look for
+  a place from where they see the monster.
+- **A roll can not be repeated while it lasts.** Whoever stood too far away had to do without it for five minutes. The corsair
+  now goes to the middle of those who fight first.
+- **Cut off from a fight.** Someone who can not get to the monster, or not see it, is next to you after 12 seconds.
+
+### What we tried
+
+Community advice was the start, and our own fights decided. Won out of 36, at Waraxe Beak, Bloodtear Baldurf and Simurgh, with
+a paladin and a white mage in every party:
+
+| The other three | Won |
+|---|---|
+| Black mage, red mage, dragoon | 33 |
+| Geomancer, red mage, dragoon | 29 |
+| Black mage, red mage, dark knight | 27 |
+| Bard, red mage, dragoon | 25 |
+| Black mage, bard, dragoon | 24 |
+
+- Players recommend two supporters. Here a black mage in place of one of them won more.
+- Players recommend scholar as the support job of mages. At 75 that took Simurgh from 6 of 6 to 1 of 6, so it starts at 80.
+  Between 80 and 99 it was not compared.
+- With 12 fights each, one boss can easily be 15% better or worse than it looks here.
+
+### Gear at the highest level
+
+| Source on this server | What it has |
+|---|---|
+| Sparks of Eminence, in every nation | 468 pieces for all levels, with full sets of item level 117 |
+| A.M.A.N. Trove | 294 pieces, 266 of them item level 119. Luck decides which |
+| Domain points (Zurim in Norg), deeds | Nothing for now. The server has the shops but no way to earn these, so nobody recommends them |
+
+Of 3,280 pieces with item level 119, 323 have a known source. It was 57 before.
+
+### Try it in the game
+
+- [ ] Run `py -3 .\tools\dbtool.py update` once. Adventurers from before choose a job again the next time you log in
+- [ ] Build a party from people with unusual jobs, and watch what a bard, corsair, summoner and puppetmaster do
+- [ ] At level 99, ask one which gear is best for you
+- [ ] In a battlefield, see whether they ask you to stop hitting at the right time
+
+To compare parties yourself, set `XI_FIGHTS_PARTY`, see the top of `scripts/tests/benchmarks/adventurer_fights.lua`.
 
 ## Testing without the game
 
