@@ -140,6 +140,40 @@ describe('Adventurers and their gear', function()
         assert(gil < 20000, 'Expected it to pay')
     end)
 
+    it('know what sparks are good for at the highest level', function()
+        player = xi.test.world:spawnPlayer({ job = xi.job.WAR, level = 99, zone = xi.zone.SOUTHERN_SAN_DORIA })
+        player:setCurrency('spark_of_eminence', 1234)
+        local kinds = {}
+        for _, way in ipairs(gear.ways(player, xi.item.EMINENT_VOULGE)) do
+            kinds[way.kind] = gear.describeWay(player, way)
+        end
+
+        assert(kinds.sparks, 'Expected it to know who has it')
+        assert(string.find(kinds.sparks, '7000 Sparks of Eminence', 1, true), kinds.sparks)
+        assert(string.find(kinds.sparks, 'You have 1234', 1, true), kinds.sparks)
+    end)
+
+    it('trade sparks for the best of their level', function()
+        meet({ zone = xi.zone.SOUTHERN_SAN_DORIA, x = -85, y = 1, z = -45, level = 99 })
+        adventurer():setCurrency('spark_of_eminence', 99999)
+        adventurer():setGil(0)
+        local mind = AdventurerBody.mindOf(adventurerId)
+        local wish = gear.chooseErrand(adventurer(), {}, mind.now, nothing)
+        assert(wish and wish.way.kind == 'sparks', string.format('Expected it to go for sparks, got %s', wish and wish.way.kind or 'nothing'))
+        AdventurerBody.travelToZone(adventurerId, 0)
+        mind.nextErrand = 0
+        mind.notes.wish = nil
+        expectWithin(300, 'Expected it to pay with sparks', function()
+            local zone = AdventurerBody.whereIs(adventurerId)
+            if zone ~= player:getZoneID() then
+                player:gotoZone(zone)
+            end
+
+            local entity = GetPlayerByID(adventurerId)
+            return entity ~= nil and entity:getCurrency('spark_of_eminence') < 99000
+        end)
+    end)
+
     it('take the fastest way they have unlocked', function()
         player = xi.test.world:spawnPlayer({ zone = xi.zone.SOUTHERN_SAN_DORIA, level = 30 })
         player:setGil(10000)

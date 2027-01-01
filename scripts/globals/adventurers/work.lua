@@ -141,6 +141,18 @@ local function goShopping(adventurer, mind, way, item, count)
         end
     end
 
+    if way.kind == 'sparks' then
+        if
+            adventurer:getCurrency('spark_of_eminence') < way.sparks or
+            not adventurer:addItem({ id = item, silent = true })
+        then
+            return 'failed'
+        end
+
+        adventurer:delCurrency('spark_of_eminence', way.sparks)
+        return 'busy'
+    end
+
     -- No more than it can pay for
     count = math.min(count, GetReadOnlyItem(item):getStackSize(), math.max(1, math.floor(adventurer:getGil() / math.max(way.price, 1))))
     local before = adventurer:getItemCount(item)

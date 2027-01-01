@@ -3,13 +3,15 @@
 -- "Best" is the highest score among items with a known way to get them that their level can manage: a monster, shop,
 -- guild, quest, battlefield, chest or craft.
 -----------------------------------
+require('scripts/globals/adventurers/supplies')
 require('scripts/globals/adventurers/travel')
 require('scripts/globals/adventurers/words')
 require('scripts/globals/chain_bonus')
 -----------------------------------
-local sources = require('scripts/globals/adventurers/gear_sources')
-local travel  = xi.adventurers.travel
-local words   = xi.adventurers.words
+local sources  = require('scripts/globals/adventurers/gear_sources')
+local supplies = xi.adventurers.supplies
+local travel   = xi.adventurers.travel
+local words    = xi.adventurers.words
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
@@ -131,7 +133,7 @@ local jobs  =
     [xi.job.PLD] = { 'tank',       0.8, { [skill.SWORD] = 1, [skill.CLUB] = 0.7 } },
     [xi.job.DRK] = { 'fighter',    1,   { [skill.SCYTHE] = 1, [skill.GREAT_SWORD] = 1 } },
     [xi.job.BST] = { 'fighter',    1,   { [skill.AXE] = 1 } },
-    [xi.job.BRD] = { 'bard',       0.3, { [skill.DAGGER] = 1, [skill.STAFF] = 0.8, [skill.SWORD] = 0.8 } },
+    [xi.job.BRD] = { 'bard',       0.3, { [skill.DAGGER] = 1, [skill.STAFF] = 0.8, [skill.SWORD] = 0.8, [skill.STRING_INSTRUMENT] = 1, [skill.WIND_INSTRUMENT] = 1 } },
     [xi.job.RNG] = { 'archer',     0.3, { [skill.AXE] = 1, [skill.DAGGER] = 1, [skill.ARCHERY] = 1, [skill.MARKSMANSHIP] = 1 } },
     [xi.job.SAM] = { 'fighter',    1,   { [skill.GREAT_KATANA] = 1, [skill.POLEARM] = 0.8 } },
     [xi.job.NIN] = { 'fighter',    1,   { [skill.KATANA] = 1, [skill.DAGGER] = 0.6 } },
@@ -155,6 +157,7 @@ gear.slots =
 -- Two alike: never the same item in both
 local twin =
 {
+    [xi.slot.SUB  ] = xi.slot.MAIN,
     [xi.slot.EAR2 ] = xi.slot.EAR1,
     [xi.slot.RING2] = xi.slot.RING1,
 }
@@ -162,7 +165,7 @@ local twin =
 gear.slotNames =
 {
     [xi.slot.MAIN ] = 'weapon',
-    [xi.slot.SUB  ] = 'shield',
+    [xi.slot.SUB  ] = 'off hand',
     [xi.slot.RANGED] = 'ranged weapon',
     [xi.slot.HEAD ] = 'headgear',
     [xi.slot.BODY ] = 'body armor',
@@ -210,7 +213,7 @@ local function modScore(itemId, kind)
     return modScores[kind][itemId]
 end
 
-local rangedSkills = set{ xi.skill.ARCHERY, xi.skill.MARKSMANSHIP }
+local rangedSkills = set{ xi.skill.ARCHERY, xi.skill.MARKSMANSHIP, xi.skill.STRING_INSTRUMENT, xi.skill.WIND_INSTRUMENT }
 
 -- A weapon they never practised misses a lot, so it only counts for part of its damage
 local function practice(someone, weaponSkill)
@@ -220,6 +223,11 @@ local function practice(someone, weaponSkill)
     end
 
     return 0.4 + 0.6 * math.min(1, someone:getCharSkillLevel(weaponSkill) / 10 / highest)
+end
+
+-- A weapon in each hand, from being a ninja, dancer or thief or from their support job
+local function usesBothHands(someone)
+    return someone:hasTrait(xi.trait.DUAL_WIELD)
 end
 
 -- Whether it can go in this slot at all, whatever their level
@@ -233,7 +241,8 @@ local function fits(someone, info, slot)
     end
 
     if slot == xi.slot.SUB then
-        return info.shield
+        return info.shield or
+            (usesBothHands(someone) and not info.twoHanded and info.skill ~= xi.skill.HAND_TO_HAND and jobs[someone:getMainJob()][3][info.skill] ~= nil)
     elseif slot == xi.slot.RANGED then
         return rangedSkills[info.skill] == true and jobs[someone:getMainJob()][3][info.skill] ~= nil
     elseif slot == xi.slot.MAIN then
@@ -263,6 +272,16 @@ gear.score = function(someone, itemId, slot)
         if info.skill == xi.skill.HAND_TO_HAND then
             -- Both fists hit, on top of what bare hands do
             damage = (damage + 3 + someone:getMainLvl() / 3) * 2
+        end
+
+        -- Two weapons are faster than one
+        if
+            slot == xi.slot.MAIN and
+            not info.twoHanded and
+            info.skill ~= xi.skill.HAND_TO_HAND and
+            usesBothHands(someone)
+        then
+            matter = matter * 1.15
         end
 
         score = score + damage / info.delay * 600 * matter * job[3][info.skill] * practice(someone, info.skill)
@@ -303,15 +322,7 @@ gear.craftNames =
     ['Cook'   ] = 'Cooking',
 }
 
--- The ways that someone of this level can manage, easiest first: { kind, zone, ... }. A craft has no zone.
-gear.ways = function(someone, itemId)
-    local source = sources[itemId]
-    local level  = someone:getMainLvl()
-    local ways   = {}
-    if not source then
-        return ways
-    end
-
+local function addShops(ways, source)
     for _, shop in ipairs(source.shops or {}) do
         -- Some prices are only there to keep people from buying it
         if shop[1] < 1000000 then
@@ -323,6 +334,21 @@ gear.ways = function(someone, itemId)
         table.insert(ways, { kind = 'guild', price = shop[1], zone = shop[2], npc = shop[3], x = shop[4], y = shop[5], z = shop[6] })
     end
 
+    for _, shop in ipairs(source.sparks or {}) do
+        table.insert(ways, { kind = 'sparks', sparks = shop[1], zone = shop[2], npc = shop[3], x = shop[4], y = shop[5], z = shop[6] })
+    end
+end
+
+-- The ways that someone of this level can manage, easiest first: { kind, zone, ... }. A craft has no zone.
+gear.ways = function(someone, itemId)
+    local source = sources[itemId]
+    local level  = someone:getMainLvl()
+    local ways   = {}
+    if not source then
+        return ways
+    end
+
+    addShops(ways, source)
     for _, drop in ipairs(source.drops or {}) do
         local notorious = drop[7]
         local highest   = level + (notorious and 2 or 4)
@@ -361,6 +387,10 @@ gear.ways = function(someone, itemId)
 
     for _, casket in ipairs(source.caskets or {}) do
         table.insert(ways, { kind = 'casket', zone = casket[1], chance = casket[2] })
+    end
+
+    if source.trove and level >= 99 then
+        table.insert(ways, { kind = 'trove', zone = xi.zone.LOWER_JEUNO, chance = source.trove })
     end
 
     return ways
@@ -423,6 +453,14 @@ local describe =
 
     ['guild'] = function(someone, way, zone)
         return string.format('The guild shop of %s in %s sells it for about %u gil. Guilds close at night and on holidays.', pretty(way.npc), zone, way.price)
+    end,
+
+    ['sparks'] = function(someone, way, zone)
+        return string.format('%s in %s trades it for %u Sparks of Eminence. You have %u. You get them for Records of Eminence, the goals in your quest menu.', pretty(way.npc), zone, way.sparks, someone:getCurrency('spark_of_eminence'))
+    end,
+
+    ['trove'] = function(someone, way, zone)
+        return string.format('With a lot of luck it is in a chest of the A.M.A.N. Trove. Greyson in %s has the orbs to get in, for silver vouchers. There is much more of that kind in there, so go for anything good.', zone)
     end,
 
     ['drop'] = function(someone, way, zone)
@@ -646,7 +684,7 @@ local borrowedName = 'Borrowed'
 -- What to borrow by job, level and race: { { item, slot } }
 local outfits = {}
 
--- Something anyone of a level can get: from a shop, a guild, an ordinary monster or a crafter of about that level. Nothing of
+-- Something anyone of a level can get: from a shop, a guild, for sparks, from an ordinary monster or a crafter of about that level. Nothing of
 -- high quality and nothing from a boss, a battlefield, a chest or a quest.
 gear.isOrdinary = function(itemId, level)
     if gear.itemName(itemId):find('%+%d') then
@@ -666,7 +704,7 @@ gear.isOrdinary = function(itemId, level)
         end
     end
 
-    return source.guilds ~= nil or (source.craft ~= nil and source.craft[2] <= level + 10)
+    return source.guilds ~= nil or source.sparks ~= nil or (source.craft ~= nil and source.craft[2] <= level + 10)
 end
 
 gear.isBorrowed = function(item)
@@ -775,6 +813,7 @@ gear.findJunk = function(adventurer, keep)
         if
             item:getSlotID() > 0 and
             not useful and
+            not supplies.isSupply(itemId) and
             not keep(itemId) and
             not gear.isBorrowed(item) and
             not isWorn(adventurer, item)
@@ -818,6 +857,8 @@ gear.effort = function(adventurer, way)
         return 5
     elseif way.kind == 'guild' and way.price * 1.5 <= adventurer:getGil() then
         return 8
+    elseif way.kind == 'sparks' and way.sparks <= adventurer:getCurrency('spark_of_eminence') then
+        return 6
     elseif
         way.kind == 'drop' and
         not way.notorious and
@@ -846,6 +887,26 @@ gear.easiestWay = function(adventurer, itemId)
     end
 
     return best, least
+end
+
+-- Something good out of the trove for this one, by luck, or nil
+gear.fromTrove = function(adventurer)
+    if adventurer:getMainLvl() < 99 then
+        return nil
+    end
+
+    local useful = {}
+    for itemId, source in pairs(sources) do
+        if
+            source.trove and
+            not adventurer:hasItem(itemId) and
+            gear.improves(adventurer, itemId)
+        then
+            table.insert(useful, itemId)
+        end
+    end
+
+    return #useful > 0 and useful[math.randomInt(1, #useful)] or nil
 end
 
 -- The upgrade worth the most for the effort: { item, slot, way }. failed holds items it gave up on.

@@ -3,6 +3,7 @@
 -----------------------------------
 require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
+require('scripts/globals/adventurers/growth')
 require('scripts/globals/adventurers/talk')
 require('scripts/globals/adventurers/travel')
 -----------------------------------
@@ -16,11 +17,14 @@ local bonds    = xi.adventurers.bonds
 local company  = xi.adventurers.company
 local crafting = xi.adventurers.crafting
 local gear     = xi.adventurers.gear
+local growth   = xi.adventurers.growth
 local talk     = xi.adventurers.talk
 local travel   = xi.adventurers.travel
 
 local newMeeting = 3600 -- Seconds apart before it counts as meeting again
 local trustEvery = 300  -- Seconds together for one more point
+local troveEvery = 168  -- Hours between two visits to the A.M.A.N. Trove, because the orbs are dear
+local troveLuck  = 0.6  -- How often there is something good in it
 local friendGap  = 3    -- Levels a friend gets ahead of its player at most while they are apart
 
 -- It never changes, and everyone gets their turn
@@ -158,10 +162,10 @@ local function raiseSecondJob(adventurer, mind)
         return
     end
 
-    AdventurerBody.changeJob(adventurer:getID(), second)
+    AdventurerBody.changeJob(adventurer:getID(), second, 0)
     if adventurer:getMainJob() == second then
         adventurer:setLevel(half)
-        AdventurerBody.changeJob(adventurer:getID(), current)
+        AdventurerBody.changeJob(adventurer:getID(), current, 0)
     end
 end
 
@@ -203,9 +207,25 @@ bonds.catchUp = function(adventurer, mind)
         end
     end
 
+    growth.grow(adventurer, hours)
     adventurer:capAllSkills()
     travel.learn(adventurer)
     bonds.findGear(adventurer, isNew and #gear.slots or math.min(math.ceil(hours / 2), 8))
+    bonds.tryTrove(adventurer, hours)
+end
+
+-- The best there is at the highest level comes from the trove, now and then
+bonds.tryTrove = function(adventurer, hours)
+    local tries = math.floor(hours / troveEvery + math.randomFloat(0, 1))
+    for _ = 1, math.min(tries, 4) do
+        local isLucky = math.randomFloat(0, 1) < troveLuck and adventurer:getFreeSlotsCount() >= 5
+        local item    = isLucky and gear.fromTrove(adventurer) or nil
+        if item then
+            adventurer:addItem({ id = item, silent = true })
+            gear.wearBest(adventurer)
+            company.remember(adventurer, nil, 'found', gear.oneOf(item))
+        end
+    end
 end
 
 -- What it would have bought or won by now, a few pieces at a time
@@ -225,6 +245,8 @@ bonds.findGear = function(adventurer, pieces)
             if way and not adventurer:hasItem(upgrade.item) then
                 if way.price then
                     adventurer:delGil(math.min(way.price, adventurer:getGil()))
+                elseif way.sparks then
+                    adventurer:delCurrency('spark_of_eminence', way.sparks)
                 end
 
                 adventurer:addItem({ id = upgrade.item, silent = true })

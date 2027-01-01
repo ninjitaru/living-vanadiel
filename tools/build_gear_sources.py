@@ -26,11 +26,14 @@ MAX_BATTLES = 2
 MAX_CHESTS = 3
 MAX_CASKETS = 3
 
+# The sparks shop: the same in every nation. Its pages of equipment are 3 to 10.
+SPARKS_SHOPS = [("southern_san_doria", "Rolandienne"), ("bastok_markets", "Isakoth"), ("windurst_woods", "Fhelm_Jobeizat")]
+SPARKS_PAGES = range(3, 11)
+
 # What a quest checks for in a trade
 TRADE = r"tradeHas(?:Exactly)?\(trade,\s*(.*?)\)\s*(?:then|and)"
 
 CRAFTS = ["Wood", "Smith", "Gold", "Cloth", "Leather", "Bone", "Alchemy", "Cook"]
-
 
 
 def quest_title(path, text):
@@ -185,6 +188,32 @@ class Sources:
                 item_id = self.items.get(item)
                 if item_id in self.wanted:
                     self.found[item_id]["shops"].append((int(price), self.zones[zone], path.stem, position))
+
+    def read_sparks(self):
+        pages = re.findall(r"^    \[(\d+)\] = --[^\n]*\n    \{(.*?)^    \},", read("scripts/globals/sparkshop.lua"), re.S | re.M)
+        for page, body in pages:
+            if int(page) not in SPARKS_PAGES:
+                continue
+
+            for cost, item_id in re.findall(r"cost =\s*(\d+), id =\s*(\d+)", body):
+                if int(item_id) in self.gear:
+                    for zone, npc in SPARKS_SHOPS:
+                        position = self.npc_position(zone, npc)
+                        self.found[int(item_id)]["sparks"].append((int(cost), self.zones[zone], npc, position))
+
+    def read_trove(self):
+        """Chests of the A.M.A.N. Trove. The chance is for one chest of a Mars Orb."""
+        orb = re.search(r"MARS =\n.*?tierWeights\s*=\n(.*?)^        \},", read("scripts/globals/aman_trove.lua"), re.S | re.M).group(1)
+        weights = {tier: int(weight) for tier, weight in re.findall(r"tiers\.(\w+),\s*weight =\s*(\d+)", orb)}
+        total = sum(weights.values())
+        weights["IMPOSSIBLE"] = total * 0.002  # Only a rainbow chest has these: about one of ten chests in one visit of fifty
+        loot = read("scripts/globals/aman_trove_loot.lua")
+        for tier, body in re.findall(r"^    \[xi\.amanTrove\.tiers\.(\w+)\s*\] =\n    \{(.*?)^    \},", loot, re.S | re.M):
+            items = re.findall(r"xi\.item\.(\w+)", body)
+            for item in set(items):
+                item_id = self.items.get(item)
+                if item_id in self.gear and weights.get(tier):
+                    self.found[item_id]["trove"].append(weights[tier] / total * items.count(item) / len(items) * 100)
 
     def read_quests(self):
         quest_ids = {}
@@ -376,6 +405,8 @@ class Sources:
             "-- chest: { zone, chest or coffer, key, chance in percent }",
             "-- casket: { zone, chance in percent }, left behind by monsters",
             "-- craft: { craft, skill }",
+            "-- sparks: like a shop, with the price in Sparks of Eminence",
+            "-- trove: the chance in percent to be in one chest of the A.M.A.N. Trove",
             "return",
             "{",
         ]
@@ -437,6 +468,16 @@ class Sources:
             if caskets:
                 parts.append(f"caskets = {{ {', '.join(caskets)} }}")
 
+            sparks = []
+            for price, zone, npc, position in sorted(ways["sparks"], key=lambda shop: shop[:3]):
+                place = ", ".join(number(value) for value in position[:3])
+                sparks.append(f"{{ {price}, {zone}, {lua_string(npc)}, {place} }}")
+            if sparks:
+                parts.append(f"sparks = {{ {', '.join(sparks)} }}")
+
+            if ways["trove"]:
+                parts.append(f"trove = {sum(ways['trove']):.3f}")
+
             if ways["craft"]:
                 skill, craft = min(ways["craft"])
                 parts.append(f"craft = {{ '{craft}', {skill} }}")
@@ -450,7 +491,7 @@ class Sources:
 
         counts = {
             way: sum(1 for ways in self.found.values() if ways.get(way))
-            for way in ("drops", "shops", "guilds", "quests", "battles", "chests", "caskets", "craft")
+            for way in ("drops", "shops", "guilds", "quests", "battles", "chests", "caskets", "sparks", "trove", "craft")
         }
         print(f"{len(self.found)} items: {counts}")
 
@@ -463,6 +504,8 @@ def main():
     sources.read_quests()
     sources.read_battlefields()
     sources.read_chests()
+    sources.read_sparks()
+    sources.read_trove()
     sources.read_recipes()
     sources.write()
     sources.write_recipes()
