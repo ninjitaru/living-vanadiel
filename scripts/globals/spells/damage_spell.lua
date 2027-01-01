@@ -2,6 +2,8 @@
 -- Damage Spell Utilities
 -- Used for spells that deal direct damage. (Black, White, Dark and Ninjutsu)
 -----------------------------------
+require('scripts/globals/chain_bonus')
+-----------------------------------
 xi = xi or {}
 xi.spells = xi.spells or {}
 xi.spells.damage = xi.spells.damage or {}
@@ -1001,6 +1003,9 @@ xi.spells.damage.calculateIfMagicBurstBonus = function(caster, target, spellId, 
 
     -- Cap bonuses from first step at 40% or 0.4
     cappedBonus = utils.clamp(cappedBonus, 0, 0.4)
+
+    -- Equipment of this fork
+    uncappedBonus = uncappedBonus + xi.chainBonus.burst(caster) / 100
 
     -- BLM Job Point: Magic Burst Damage and GEO cardinal chant.
     uncappedBonus = uncappedBonus + caster:getJobPointLevel(xi.jp.MAGIC_BURST_DMG_BONUS) / 100 + cardinalChantBonus(caster, target, xi.direction.WEST, spellId, skillType) / 100

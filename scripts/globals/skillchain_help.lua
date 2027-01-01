@@ -36,8 +36,8 @@ help.elements =
 
 local maxSkills    = 3   -- Weapon skills on the bars
 local maxBursts    = 2   -- Elements on the bars
-local bestChain    = 300 -- Percent that fills a bar
-local bestBurst    = 3   -- Multiplier that fills a bar
+local bestChain    = 270 -- Percent that fills a bar, without the bonus of equipment
+local bestBurst    = 3   -- Multiplier that fills a bar, without it
 local waitingTime  = 3   -- Seconds after a weapon skill before the next one can link
 local ticksBetween = 2  -- Server ticks from one look to the next, a bit less than a second
 
@@ -59,7 +59,7 @@ help.links = function(entity, target, window)
     for _, skill in ipairs(SkillchainInfo.weaponSkills(entity)) do
         local chain, level = SkillchainInfo.link(target, skill.id)
         if chain > 0 then
-            local bonus = xi.combat.skillchain.getMultiplierOn(target, chain, level, window.count + 1)
+            local bonus = xi.combat.skillchain.getMultiplierOn(target, chain, level, window.count + 1, entity)
             table.insert(list, { id = skill.id, name = help.pretty(skill.name), type = chain, level = level, bonus = math.floor(bonus * 100 + 0.5), skill = skill.skill })
         end
     end
@@ -134,7 +134,7 @@ local function barsAreFree(player)
 end
 
 -- At most 16 letters each
-help.bars = function(window, links, bursts)
+help.bars = function(window, links, bursts, worn)
     local bars  = {}
     local total = 10 - window.count
     local left  = math.ceil(window.closesIn)
@@ -144,12 +144,12 @@ help.bars = function(window, links, bursts)
     for index = 1, math.min(#links, maxSkills) do
         local link = links[index]
         local name = string.sub(string.gsub(link.name, '[^%w]', ''), 1, 7)
-        table.insert(bars, { title = string.format('%s %s+%u', name, short[link.type], link.bonus), value = math.min(100, math.floor(link.bonus * 100 / bestChain)) })
+        table.insert(bars, { title = string.format('%s %s+%u', name, short[link.type], link.bonus), value = math.min(100, math.floor(link.bonus * 100 / bestChain / (1 + (worn and worn.skillchain or 0) / 100))) })
     end
 
     for index = 1, math.min(#bursts, maxBursts) do
         local burst = bursts[index]
-        table.insert(bars, { title = string.format('MB %s x%.2f', help.elements[burst.element], burst.times), value = math.min(100, math.floor(burst.times * 100 / bestBurst)) })
+        table.insert(bars, { title = string.format('MB %s x%.2f', help.elements[burst.element], burst.times), value = math.min(100, math.floor(burst.times * 100 / bestBurst / (1 + (worn and worn.burst or 0) / 100))) })
     end
 
     return bars
@@ -220,7 +220,7 @@ help.update = function(player)
     if mode ~= help.mode.CHAT and barsAreFree(player) then
         if #links > 0 or #bursts > 0 then
             player:setLocalVar('[Chains]bars', 1)
-            player:objectiveUtility({ bars = help.bars(window, links, bursts) })
+            player:objectiveUtility({ bars = help.bars(window, links, bursts, { skillchain = xi.chainBonus.skillchain(player), burst = xi.chainBonus.burst(player) }) })
         else
             help.clear(player)
         end

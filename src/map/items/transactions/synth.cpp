@@ -47,9 +47,9 @@
 namespace
 {
 
-constexpr uint32 kCriticalAmount  = 5; // times the usual amount
-constexpr size_t kCriticalBonuses = 3; // on equipment, besides the damage of a weapon
-constexpr uint8  kHighestAugment  = 32;
+constexpr uint32 kCriticalAmount = 5; // times the usual amount
+constexpr size_t kMostAugments   = 4; // on equipment. The server forgets a fifth one when the player logs in again.
+constexpr uint8  kHighestAugment = 32;
 
 // A bonus that the client knows how to show. The id comes from augments.sql, where the stored value 0 means 1.
 struct Bonus
@@ -85,6 +85,23 @@ constexpr std::array bonuses = {
 constexpr Bonus meleeDamage  = { 45, xi::Mod::MAIN_DMG_RATING, 1, true, false, 1, "DMG" };
 constexpr Bonus rangedDamage = { 746, xi::Mod::RANGED_DMG_RATING, 1, true, false, 1, "DMG" };
 
+// What the closer of a skillchain and the caster of a magic burst bring
+constexpr Bonus chainDamage = { 332, xi::Mod::SKILLCHAINDMG, 2, true, true, 1, "Skillchain damage" };
+constexpr Bonus burstDamage = { 334, xi::Mod::MAGIC_BURST_BONUS_CAPPED, 2, true, true, 1, "Magic burst damage" };
+
+// People wear a lot of armor but one weapon, so a piece of armor gives a quarter of that
+constexpr uint32 kArmorPart = 4;
+
+auto isForCasters(const CItemEquipment* PItem) -> bool
+{
+    return std::ranges::any_of(PItem->modList,
+                               [](const CModifier& modifier)
+                               {
+                                   const auto mod = modifier.getModID();
+                                   return modifier.getModAmount() > 0 && (mod == xi::Mod::INT || mod == xi::Mod::MND || mod == xi::Mod::MATT || mod == xi::Mod::MACC || mod == xi::Mod::MAGIC_DAMAGE);
+                               });
+}
+
 // More of what the piece already gives, filled up with others that suit its kind
 auto pickBonuses(const CItemEquipment* PItem) -> std::vector<const Bonus*>
 {
@@ -109,21 +126,34 @@ auto pickBonuses(const CItemEquipment* PItem) -> std::vector<const Bonus*>
         }
     }
 
-    while (picked.size() > kCriticalBonuses)
+    // One is for skillchains or magic bursts, and a weapon has its damage
+    const auto* PWeapon   = dynamic_cast<const CItemWeapon*>(PItem);
+    const bool  hasDamage = PWeapon != nullptr && PWeapon->getDamage() > 0;
+    const auto  room      = kMostAugments - 1 - static_cast<size_t>(hasDamage);
+    while (picked.size() > room)
     {
         picked.erase(picked.begin() + xirand::GetRandomNumber<size_t>(picked.size()));
     }
 
-    while (picked.size() < kCriticalBonuses && !others.empty())
+    while (picked.size() < room && !others.empty())
     {
         const auto chosen = others.begin() + xirand::GetRandomNumber<size_t>(others.size());
         picked.push_back(*chosen);
         others.erase(chosen);
     }
 
-    if (const auto* PWeapon = dynamic_cast<const CItemWeapon*>(PItem); PWeapon && PWeapon->getDamage() > 0)
+    if (hasDamage)
     {
         picked.insert(picked.begin(), PWeapon->isRanged() ? &rangedDamage : &meleeDamage);
+    }
+
+    if (isForCasters(PItem))
+    {
+        picked.push_back(&burstDamage);
+    }
+    else
+    {
+        picked.push_back(&chainDamage);
     }
 
     return picked;
@@ -422,8 +452,14 @@ void SynthTransaction::deliverCritical(CItem* item, const uint8 quantity)
     uint8        slot = 0;
     for (const auto* bonus : pickBonuses(PEquipment))
     {
-        const auto amount = std::min<uint32>(points * bonus->step, kHighestAugment * bonus->tiers);
-        const auto tier   = (amount - 1) / kHighestAugment;
+        uint32 amount = points * bonus->step;
+        if ((bonus == &chainDamage || bonus == &burstDamage) && !PEquipment->isType(ITEM_WEAPON))
+        {
+            amount = std::max<uint32>(amount / kArmorPart, 1);
+        }
+
+        amount          = std::min<uint32>(amount, kHighestAugment * bonus->tiers);
+        const auto tier = (amount - 1) / kHighestAugment;
         PEquipment->setAugment(slot++, static_cast<uint16>(bonus->augment + tier), static_cast<uint8>((amount - 1) % kHighestAugment));
         text += fmt::format(" {}+{}", bonus->name, amount);
     }

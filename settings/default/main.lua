@@ -343,6 +343,10 @@ xi.settings.main =
     -- Shows what the next weapon skill makes of an open skillchain, and what a magic burst is worth. Players choose how with !chains.
     ENABLE_SKILLCHAIN_HELP = true, -- true/false.
 
+    -- The best weapons and armor make skillchains and magic bursts stronger, up to 4.7 times with the last stage of an
+    -- ultimate weapon. tools/build_chain_bonus.py decides which.
+    ENABLE_CHAIN_BONUS = true, -- true/false.
+
     -- LIVING ADVENTURERS (docs/living-adventurers/design.md)
     ENABLE_ADVENTURERS      = true, -- true/false. Adventurers log in when a player enters their zone.
     ADVENTURER_COUNT        = 150,  -- How many live in the world. More are created up to this number, none are removed.

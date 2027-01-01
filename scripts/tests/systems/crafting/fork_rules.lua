@@ -76,6 +76,11 @@ describe('Craft rules of this fork', function()
             seen[augment.id] = true
         end
 
+        local chain = mantle:getExData().augments[4]
+        assert(chain.id == 332 and chain.value + 1 >= 2, 'no bonus for skillchains')
+        player:setLevel(99)
+        player:equipItem(xi.item.BEHEMOTH_MANTLE, nil, xi.slot.BACK)
+        assert(player:getMod(xi.mod.SKILLCHAINDMG) == (chain.value + 1) * 100, string.format('it does not count: %u', player:getMod(xi.mod.SKILLCHAINDMG)))
         assert(mantle:getSignature() == player:getName(), 'the maker is not on it')
     end)
 end)

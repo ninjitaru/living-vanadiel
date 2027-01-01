@@ -73,11 +73,12 @@ xi.combat.skillchain.getMultiplier = function(level, count)
     return row and row[utils.clamp(count, 1, xi.combat.skillchain.maxLinks)] or 0
 end
 
--- The same on a certain target, which resists some elements more than others
-xi.combat.skillchain.getMultiplierOn = function(target, skillchainType, level, count)
+-- The same on a certain target, which resists some elements more than others, and with the equipment of whoever closes
+xi.combat.skillchain.getMultiplierOn = function(target, skillchainType, level, count, closer)
     local element = getSkillchainElementToUse(target, skillchainType)
     local rank    = utils.clamp(target:getMod(xi.data.element.getElementalResistanceRankModifier(element)), -3, 11)
-    return xi.combat.skillchain.getMultiplier(level, count) * resistanceRankMultiplier[rank]
+    local worn    = closer and 1 + xi.chainBonus.skillchain(closer) / 100 or 1
+    return xi.combat.skillchain.getMultiplier(level, count) * resistanceRankMultiplier[rank] * worn
 end
 
 -- Handles skillchain magic damage multipliers, called from C++ (battleutils::TakeSkillchainDamage)
@@ -119,7 +120,7 @@ xi.combat.skillchain.calculateSkillchainDamage = function(actor, target, baseDam
     local finalDamage          = math.abs(baseDamage) -- Damage from skillchain, no matter if absorbed or not.
     local levelMultiplier      = chainMultipliers[skillchainLevel][skillchainCount]
     local bonusMultiplier      = 1 + actor:getMod(xi.mod.SKILLCHAINBONUS) / 100
-    local damageMultiplier     = 1 + actor:getMod(xi.mod.SKILLCHAINDMG) / 10000
+    local damageMultiplier     = 1 + xi.chainBonus.skillchain(actor) / 100
     local dayWeatherMultiplier = xi.spells.damage.calculateDayAndWeather(actor, skillchainElement, false)
     local staffMultiplier      = xi.spells.damage.calculateElementalStaffBonus(actor, skillchainElement)
     local affinityMultiplier   = xi.spells.damage.calculateElementalAffinityBonus(actor, skillchainElement)
