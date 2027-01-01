@@ -27,23 +27,24 @@ describe('Craft rules of this fork', function()
         player.assert.no:hasItem(xi.item.BEHEMOTH_MANTLE)
     end
 
-    it('gives every ingredient back when a craft fails, but not the crystal', function()
+    it('gives every ingredient and the crystal back when a craft fails', function()
         for _ = 1, 10 do
             failAtMantle()
             assert(player:getItemCount(xi.item.SPOOL_OF_WOOL_THREAD) == 1)
             assert(player:getItemCount(xi.item.BEHEMOTH_HIDE) == 1)
-            player.assert.no:hasItem(xi.item.ICE_CRYSTAL)
+            assert(player:getItemCount(xi.item.ICE_CRYSTAL) == 1)
             player:delContainerItems(xi.inv.INVENTORY)
         end
     end)
 
-    it('makes twice as much on a critical success', function()
+    it('makes five times as much on a critical success', function()
         xi.test.world:setSetting('map.CRAFT_CRITICAL_CHANCE', 100)
         player:setSkillLevel(xi.skill.WOODWORKING, 10)
         player:setMod(xi.mod.SYNTH_SUCCESS_RATE, 100)
         xi.test.world:setSeed(1)
         craft(crystal, { log })
-        assert(player:getItemCount(lumber) == 2, string.format('made %u', player:getItemCount(lumber)))
+        assert(player:getItemCount(lumber) == 5, string.format('made %u', player:getItemCount(lumber)))
+        player.assert.no:hasItem(crystal)
     end)
 
     it('makes the usual amount without one', function()
@@ -55,7 +56,7 @@ describe('Craft rules of this fork', function()
         assert(player:getItemCount(lumber) == 1)
     end)
 
-    it('gives equipment a bonus and keeps the name of its maker', function()
+    it('gives equipment three big bonuses and keeps the name of its maker', function()
         xi.test.world:setSetting('map.CRAFT_CRITICAL_CHANCE', 100)
         player:setSkillLevel(xi.skill.LEATHERCRAFT, 700)
         player:setMod(xi.mod.SYNTH_SUCCESS_RATE, 100)
@@ -65,8 +66,16 @@ describe('Craft rules of this fork', function()
         -- Only the better crystals write the maker's name on it
         local mantle = player:findItem(xi.item.BEHEMOTH_MANTLE)
         assert(mantle, 'no mantle')
-        local augment = mantle:getExData().augments[1]
-        assert(augment and augment.id > 0, 'no bonus')
+        local seen  = {}
+        local level = mantle:getReqLvl()
+        for slot = 1, 3 do
+            local augment = mantle:getExData().augments[slot]
+            assert(augment and augment.id > 0, string.format('no bonus %u', slot))
+            assert(not seen[augment.id], 'the same bonus twice')
+            assert(augment.value + 1 >= 4 + math.floor(level / 6) or augment.id <= 12, string.format('only %u', augment.value + 1))
+            seen[augment.id] = true
+        end
+
         assert(mantle:getSignature() == player:getName(), 'the maker is not on it')
     end)
 end)

@@ -32,6 +32,7 @@
 #include "item_container.h"
 #include "items/item.h"
 #include "items/item_equipment.h"
+#include "items/item_weapon.h"
 #include "packets/s2c/0x017_chat_std.h"
 #include "packets/s2c/0x01d_item_same.h"
 #include "packets/s2c/0x01f_item_list.h"
@@ -46,40 +47,50 @@
 namespace
 {
 
-// A bonus that the client knows how to show. The id comes from augments.sql, where the stored value 0 means one step.
+constexpr uint32 kCriticalAmount  = 5; // times the usual amount
+constexpr size_t kCriticalBonuses = 3; // on equipment, besides the damage of a weapon
+constexpr uint8  kHighestAugment  = 32;
+
+// A bonus that the client knows how to show. The id comes from augments.sql, where the stored value 0 means 1.
 struct Bonus
 {
     uint16           augment{};
     xi::Mod          mod{};
-    uint8            step{}; // how much more than the smallest bonus
+    uint8            step{}; // how much one point of it is worth
     bool             weapon{};
     bool             armor{};
+    uint8            tiers{ 1 }; // the next ids carry on where this one ends
     std::string_view name;
 };
 
 constexpr std::array bonuses = {
-    Bonus{ 1, xi::Mod::HP, 5, false, true, "HP" },
-    Bonus{ 9, xi::Mod::MP, 5, false, false, "MP" },
-    Bonus{ 23, xi::Mod::ACC, 2, true, false, "Accuracy" },
-    Bonus{ 25, xi::Mod::ATT, 2, true, false, "Attack" },
-    Bonus{ 27, xi::Mod::RACC, 2, false, false, "Ranged Accuracy" },
-    Bonus{ 29, xi::Mod::RATT, 2, false, false, "Ranged Attack" },
-    Bonus{ 31, xi::Mod::EVA, 2, false, true, "Evasion" },
-    Bonus{ 33, xi::Mod::DEF, 2, false, true, "DEF" },
-    Bonus{ 35, xi::Mod::MACC, 1, false, false, "Magic Accuracy" },
-    Bonus{ 512, xi::Mod::STR, 1, true, true, "STR" },
-    Bonus{ 513, xi::Mod::DEX, 1, true, true, "DEX" },
-    Bonus{ 514, xi::Mod::VIT, 1, false, true, "VIT" },
-    Bonus{ 515, xi::Mod::AGI, 1, false, true, "AGI" },
-    Bonus{ 516, xi::Mod::INT, 1, false, true, "INT" },
-    Bonus{ 517, xi::Mod::MND, 1, false, true, "MND" },
-    Bonus{ 518, xi::Mod::CHR, 1, false, true, "CHR" },
+    Bonus{ 1, xi::Mod::HP, 5, false, true, 4, "HP" },
+    Bonus{ 9, xi::Mod::MP, 5, false, false, 4, "MP" },
+    Bonus{ 23, xi::Mod::ACC, 2, true, true, 1, "Accuracy" },
+    Bonus{ 25, xi::Mod::ATT, 2, true, true, 1, "Attack" },
+    Bonus{ 27, xi::Mod::RACC, 2, false, false, 1, "Ranged Accuracy" },
+    Bonus{ 29, xi::Mod::RATT, 2, false, false, 1, "Ranged Attack" },
+    Bonus{ 31, xi::Mod::EVA, 2, false, true, 1, "Evasion" },
+    Bonus{ 33, xi::Mod::DEF, 2, false, true, 1, "DEF" },
+    Bonus{ 35, xi::Mod::MACC, 2, false, false, 1, "Magic Accuracy" },
+    Bonus{ 512, xi::Mod::STR, 1, true, true, 1, "STR" },
+    Bonus{ 513, xi::Mod::DEX, 1, true, true, 1, "DEX" },
+    Bonus{ 514, xi::Mod::VIT, 1, true, true, 1, "VIT" },
+    Bonus{ 515, xi::Mod::AGI, 1, true, true, 1, "AGI" },
+    Bonus{ 516, xi::Mod::INT, 1, false, true, 1, "INT" },
+    Bonus{ 517, xi::Mod::MND, 1, false, true, 1, "MND" },
+    Bonus{ 518, xi::Mod::CHR, 1, false, true, 1, "CHR" },
 };
 
-// More of something the piece already gives, or else something that suits its kind
-auto pickBonus(const CItemEquipment* PItem) -> const Bonus&
+constexpr Bonus meleeDamage  = { 45, xi::Mod::MAIN_DMG_RATING, 1, true, false, 1, "DMG" };
+constexpr Bonus rangedDamage = { 746, xi::Mod::RANGED_DMG_RATING, 1, true, false, 1, "DMG" };
+
+// More of what the piece already gives, filled up with others that suit its kind
+auto pickBonuses(const CItemEquipment* PItem) -> std::vector<const Bonus*>
 {
-    std::vector<const Bonus*> fitting;
+    std::vector<const Bonus*> picked;
+    std::vector<const Bonus*> others;
+    const bool                isWeapon = PItem->isType(ITEM_WEAPON);
     for (const auto& bonus : bonuses)
     {
         const bool given = std::ranges::any_of(PItem->modList,
@@ -90,23 +101,32 @@ auto pickBonus(const CItemEquipment* PItem) -> const Bonus&
                                                });
         if (given)
         {
-            fitting.push_back(&bonus);
+            picked.push_back(&bonus);
         }
-    }
-
-    if (fitting.empty())
-    {
-        const bool isWeapon = PItem->isType(ITEM_WEAPON);
-        for (const auto& bonus : bonuses)
+        else if ((isWeapon && bonus.weapon) || (!isWeapon && bonus.armor))
         {
-            if ((isWeapon && bonus.weapon) || (!isWeapon && bonus.armor))
-            {
-                fitting.push_back(&bonus);
-            }
+            others.push_back(&bonus);
         }
     }
 
-    return *xirand::GetRandomElement(fitting);
+    while (picked.size() > kCriticalBonuses)
+    {
+        picked.erase(picked.begin() + xirand::GetRandomNumber<size_t>(picked.size()));
+    }
+
+    while (picked.size() < kCriticalBonuses && !others.empty())
+    {
+        const auto chosen = others.begin() + xirand::GetRandomNumber<size_t>(others.size());
+        picked.push_back(*chosen);
+        others.erase(chosen);
+    }
+
+    if (const auto* PWeapon = dynamic_cast<const CItemWeapon*>(PItem); PWeapon && PWeapon->getDamage() > 0)
+    {
+        picked.insert(picked.begin(), PWeapon->isRanged() ? &rangedDamage : &meleeDamage);
+    }
+
+    return picked;
 }
 
 // unlocks the ingredients that are still claimed
@@ -255,6 +275,11 @@ void SynthTransaction::setResultDelivery(const CCraftState::Result result)
     pendingResult_ = result;
 }
 
+void SynthTransaction::returnCrystal()
+{
+    crystalReturned_ = true;
+}
+
 void SynthTransaction::setCritical()
 {
     critical_ = true;
@@ -301,6 +326,16 @@ auto SynthTransaction::doCommit() -> bool
 
     unlockAll(this->player_, this->claims());
 
+    if (this->crystalReturned_)
+    {
+        if (!this->give(this->player_, xi::Container::Inventory, this->slots_[0].itemId, 1))
+        {
+            ShowErrorFmt("SynthTransaction: {} had no room for the returned crystal", this->player_->getName());
+        }
+
+        this->player_->pushPacket<GP_SERV_COMMAND_ITEM_SAME>(this->player_);
+    }
+
     if (pendingResult_)
     {
         const auto result     = *pendingResult_;
@@ -335,19 +370,40 @@ auto SynthTransaction::doCommit() -> bool
     return true;
 }
 
+// Stack by stack, for as long as there is room
+void SynthTransaction::giveExtra(const CItem* item, const uint32 quantity)
+{
+    const auto   itemId = item->getID();
+    const uint32 stack  = item->getStackSize();
+    uint32       given  = 0;
+    while (given < quantity)
+    {
+        const auto amount = std::min(quantity - given, stack);
+        if (!this->give(this->player_, xi::Container::Inventory, itemId, amount))
+        {
+            break;
+        }
+
+        given += amount;
+    }
+
+    std::string room;
+    if (given < quantity)
+    {
+        room = " Your bag is full.";
+    }
+
+    this->player_->pushPacket<GP_SERV_COMMAND_CHAT_STD>(this->player_, CHAT_MESSAGE_TYPE::MESSAGE_SYSTEM_3, fmt::format("Critical success! You made {} extra.{}", given, room));
+}
+
 void SynthTransaction::deliverCritical(CItem* item, const uint8 quantity)
 {
-    const auto tell = [this](const std::string& message)
-    {
-        this->player_->pushPacket<GP_SERV_COMMAND_CHAT_STD>(this->player_, CHAT_MESSAGE_TYPE::MESSAGE_SYSTEM_3, message);
-    };
-
     if (item->getStackSize() > 1 || !item->isType(ITEM_EQUIPMENT))
     {
         const bool usedUp = item->getStackSize() > 1 || item->isType(ITEM_USABLE);
-        if (usedUp && !item->hasFlag(xi::ItemFlag::Rare) && this->give(this->player_, xi::Container::Inventory, item->getID(), quantity))
+        if (usedUp && !item->hasFlag(xi::ItemFlag::Rare))
         {
-            tell(fmt::format("Critical success! You made {} extra.", quantity));
+            this->giveExtra(item, quantity * (kCriticalAmount - 1));
         }
 
         return;
@@ -360,16 +416,24 @@ void SynthTransaction::deliverCritical(CItem* item, const uint8 quantity)
         return;
     }
 
-    const auto& bonus  = pickBonus(PEquipment);
-    const uint8 amount = static_cast<uint8>((1 + PEquipment->getReqLvl() / 25) * bonus.step);
+    // 4 points at level 1, 9 at 30 and 16 at 75
+    const uint32 points = 4 + PEquipment->getReqLvl() / 6;
+    std::string  text;
+    uint8        slot = 0;
+    for (const auto* bonus : pickBonuses(PEquipment))
+    {
+        const auto amount = std::min<uint32>(points * bonus->step, kHighestAugment * bonus->tiers);
+        const auto tier   = (amount - 1) / kHighestAugment;
+        PEquipment->setAugment(slot++, static_cast<uint16>(bonus->augment + tier), static_cast<uint8>((amount - 1) % kHighestAugment));
+        text += fmt::format(" {}+{}", bonus->name, amount);
+    }
 
-    PEquipment->setAugment(0, bonus.augment, amount - 1);
     db::preparedStmt("UPDATE char_inventory SET extra = ? WHERE charid = ? AND location = 0 AND slot = ? LIMIT 1",
                      PEquipment->m_extra,
                      this->player_->id,
                      PEquipment->getSlotID());
 
-    tell(fmt::format("Critical success! It has a bonus: {}+{}.", bonus.name, amount));
+    this->player_->pushPacket<GP_SERV_COMMAND_CHAT_STD>(this->player_, CHAT_MESSAGE_TYPE::MESSAGE_SYSTEM_3, fmt::format("Critical success! It has big bonuses:{}.", text));
 }
 
 // Synth rollbacks LOSE EVERYTHING on purpose: the ingredients are spent the moment the synth starts, so disconnecting mid-craft must not hand them back

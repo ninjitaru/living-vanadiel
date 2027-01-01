@@ -71,7 +71,10 @@ public:
 
     void setResultDelivery(CCraftState::Result result);
 
-    // more of what stacks or is used up, a bonus on equipment. nothing for the rest
+    // gives back the crystal too, which was used up at the start
+    void returnCrystal();
+
+    // five times as much of what stacks or is used up, big bonuses on equipment. nothing for the rest
     void setCritical();
 
     // the inventory shows one less free slot until the result is delivered
@@ -86,11 +89,13 @@ protected:
 private:
     auto claimAndLock(CItem* item) -> ItemId;
     void deliverCritical(CItem* item, uint8 quantity);
+    void giveExtra(const CItem* item, uint32 quantity);
 
     CCharEntity*               player_{};
     std::array<Slot, MaxSlots> slots_{}; // [0] crystal, [1..8] ingredients
 
     Maybe<CCraftState::Result> pendingResult_;
     bool                       critical_{ false };
+    bool                       crystalReturned_{ false };
     bool                       delivering_{ false };
 };

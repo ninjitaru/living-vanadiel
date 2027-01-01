@@ -149,10 +149,10 @@ xi.settings.map =
     -- Multiplier applied to high quality chance
     CRAFT_HQ_CHANCE_MULTIPLIER = 1.0,
 
-    -- A failed or interrupted craft gives every ingredient back. The crystal is still used up. (Retail = false)
+    -- A failed or interrupted craft gives every ingredient and the crystal back. (Retail = false)
     CRAFT_RETURN_MATERIALS = true,
 
-    -- Percent chance that a craft makes twice as much, or adds a bonus stat to equipment. (Retail = 0)
+    -- Percent chance that a craft makes five times as much, or adds big bonuses to equipment. (Retail = 0)
     CRAFT_CRITICAL_CHANCE = 10,
 
     -- Enable/disable all fishing, including quests. ENABLE AT YOUR OWN RISK.

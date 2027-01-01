@@ -851,6 +851,8 @@ auto returnMaterials(CCharEntity* PChar) -> bool
         }
     }
 
+    PChar->activeTransaction<SynthTransaction>()->returnCrystal();
+
     return true;
 }
 
