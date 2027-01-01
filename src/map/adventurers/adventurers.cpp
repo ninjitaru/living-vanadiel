@@ -23,9 +23,11 @@
 
 #include "atlas.h"
 
+#include "ability.h"
 #include "ai/ai_container.h"
 #include "ai/helpers/pathfind.h"
 #include "ai/states/magic_state.h"
+#include "blue_spell.h"
 #include "common/database.h"
 #include "common/earth_time.h"
 #include "common/ipp.h"
@@ -44,10 +46,12 @@
 #include "items/item_weapon.h"
 #include "items/transactions/item_claim.h"
 #include "items/transactions/player_trade.h"
+#include "job_points.h"
 #include "lua/lua_base_entity.h"
 #include "map_networking.h"
 #include "map_session.h"
 #include "map_session_container.h"
+#include "merit.h"
 #include "packet_system.h"
 #include "packets/c2s/0x00a_login.h"
 #include "packets/c2s/0x01a_action.h"
@@ -70,9 +74,12 @@
 #include "packets/c2s/0x100_myroom_job.h"
 #include "packets/s2c/0x017_chat_std.h"
 #include "party.h"
+#include "recast_container.h"
+#include "spell.h"
 #include "status_effect_container.h"
 #include "trade_container.h"
 #include "treasure_pool.h"
+#include "utils/blueutils.h"
 #include "utils/charutils.h"
 #include "utils/itemutils.h"
 #include "utils/zoneutils.h"
@@ -124,13 +131,12 @@ constexpr auto   kMinStay          = 15min; // before going somewhere else
 constexpr auto   kMaxStay          = 60min;
 constexpr double kHoursPerLevel    = 4.0;
 constexpr double kHoursMoreByLevel = 0.4; // for each level they have
-constexpr uint8  kHighestLevel     = 75;
-constexpr uint8  kFriendGap        = 3; // Levels a friend gets ahead of its player at most while they are apart
+constexpr uint8  kFriendGap        = 3;   // Levels a friend gets ahead of its player at most while they are apart
 
-// The jobs a new character can pick
-constexpr uint8 kFirstJob = 1;
-constexpr uint8 kLastJob  = 6;
-constexpr uint8 kTankJob  = 7; // Paladin, which they only are when a party needs someone in front
+constexpr uint8 kFirstJob = static_cast<uint8>(xi::Job::WAR);
+constexpr uint8 kLastJob  = static_cast<uint8>(xi::Job::RUN);
+
+constexpr uint8 kHighestJobPoint = 20;
 
 // One step of a journey: walk to a spot, then leave from there to the next zone
 struct Leg
@@ -458,12 +464,22 @@ auto hasRoom(const xi::ZoneId zoneId, const bool onlineOnly) -> bool
     return countIn(zoneId, onlineOnly) < settings::get<uint32>("main.ADVENTURERS_PER_ZONE");
 }
 
+auto isJob(const uint8 job) -> bool
+{
+    return job >= kFirstJob && job <= kLastJob;
+}
+
+auto highestLevel() -> uint8
+{
+    return std::clamp<uint8>(settings::get<uint8>("main.MAX_LEVEL"), 1, 99);
+}
+
 // The level it reached by now, as if it had played on
 auto levelNow(const Adventurer& adventurer) -> uint8
 {
     auto hours = adventurer.lastSeen == 0 ? 0.0 : (earth_time::timestamp() - adventurer.lastSeen) / 3600.0;
     auto level = adventurer.level;
-    while (level < kHighestLevel)
+    while (level < highestLevel())
     {
         hours -= kHoursPerLevel + kHoursMoreByLevel * level;
         if (hours < 0)
@@ -1097,31 +1113,6 @@ auto roll(const uint8 low, const uint8 high) -> uint8
     return static_cast<uint8>(xirand::GetRandomNumber<uint16>(low, static_cast<uint16>(high + 1)));
 }
 
-// Kind ones like to heal, brave ones to fight up close, curious ones to try something else
-auto rollFavouriteJob(const adventurers::Personality& personality) -> uint8
-{
-    constexpr std::array<xi::Job, 2> kind    = { xi::Job::WHM, xi::Job::RDM };
-    constexpr std::array<xi::Job, 2> brave   = { xi::Job::WAR, xi::Job::MNK };
-    constexpr std::array<xi::Job, 2> curious = { xi::Job::BLM, xi::Job::THF };
-
-    const auto& jobs = [&]() -> const std::array<xi::Job, 2>&
-    {
-        if (personality.kindness >= personality.courage && personality.kindness >= personality.curiosity)
-        {
-            return kind;
-        }
-
-        if (personality.courage >= personality.curiosity)
-        {
-            return brave;
-        }
-
-        return curious;
-    }();
-
-    return static_cast<uint8>(jobs[roll(0, 1)]);
-}
-
 auto rollPersonality(const adventurers::CreateParams& params) -> adventurers::Personality
 {
     adventurers::Personality personality{
@@ -1131,7 +1122,7 @@ auto rollPersonality(const adventurers::CreateParams& params) -> adventurers::Pe
         .patience    = params.patience.value_or(roll(0, 100)),
         .sociability = params.sociability.value_or(roll(0, 100)),
     };
-    personality.favouriteJob = params.favouriteJob.value_or(rollFavouriteJob(personality));
+    personality.favouriteJob = params.favouriteJob.value_or(roll(kFirstJob, kLastJob));
 
     // Any of the other jobs
     const auto other      = roll(kFirstJob, kLastJob - 1);
@@ -1139,6 +1130,37 @@ auto rollPersonality(const adventurers::CreateParams& params) -> adventurers::Pe
     personality.secondJob = params.secondJob.value_or(differs);
 
     return personality;
+}
+
+// For a character that is not online. Returns whether it worked.
+auto saveJobLevel(const uint32 charId, const uint8 job, const uint8 level) -> bool
+{
+    constexpr auto queries = std::to_array<db::Query>({
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, war = GREATEST(war, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, mnk = GREATEST(mnk, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, whm = GREATEST(whm, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, blm = GREATEST(blm, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, rdm = GREATEST(rdm, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, thf = GREATEST(thf, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, pld = GREATEST(pld, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, drk = GREATEST(drk, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, bst = GREATEST(bst, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, brd = GREATEST(brd, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, rng = GREATEST(rng, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, sam = GREATEST(sam, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, nin = GREATEST(nin, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, drg = GREATEST(drg, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, smn = GREATEST(smn, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, blu = GREATEST(blu, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, cor = GREATEST(cor, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, pup = GREATEST(pup, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, dnc = GREATEST(dnc, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, sch = GREATEST(sch, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, geo = GREATEST(geo, ?) WHERE charid = ?",
+        "UPDATE char_jobs SET genkai = 99, unlocked = unlocked | ?, run = GREATEST(run, ?) WHERE charid = ?",
+    });
+
+    return db::preparedStmt(db::selected(queries[job - kFirstJob]), 1U << job, level, charId) != nullptr;
 }
 
 auto nextId(const db::Query query) -> uint32
@@ -1238,18 +1260,245 @@ void leaveParty(const uint32 charId)
     send(PSession, *packet);
 }
 
-void changeJob(const uint32 charId, const uint8 job)
+// It knows a job at this level from now on, if it was not better already
+void learnJob(const uint32 charId, const uint8 job, const uint8 level)
 {
     auto* PSession = onlineSession(charId);
-    if (PSession == nullptr || job < kFirstJob || job > kTankJob || PSession->PChar->PAI->IsEngaged())
+    if (PSession == nullptr || !isJob(job) || level > highestLevel())
+    {
+        return;
+    }
+
+    auto* PChar = PSession->PChar.get();
+    PChar->jobs.unlocked |= 1 << job;
+    PChar->jobs.job[job] = std::max(PChar->jobs.job[job], level);
+    charutils::SaveCharJob(PChar, static_cast<xi::Job>(job));
+}
+
+// support is the job next to it, or 0 to keep that
+void changeJob(const uint32 charId, const uint8 job, const uint8 support)
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr || !isJob(job) || (support != 0 && !isJob(support)) || PSession->PChar->PAI->IsEngaged())
     {
         return;
     }
 
     // Skips the usual check for a Mog House, which an adventurer cannot visit yet
-    const auto packet                                     = makePacket<GP_CLI_COMMAND_MYROOM_JOB>();
-    packet->as<GP_CLI_COMMAND_MYROOM_JOB>()->MainJobIndex = job;
-    packet->as<GP_CLI_COMMAND_MYROOM_JOB>()->process(PSession, PSession->PChar.get());
+    auto*      PChar        = PSession->PChar.get();
+    const auto packet       = makePacket<GP_CLI_COMMAND_MYROOM_JOB>();
+    auto*      fields       = packet->as<GP_CLI_COMMAND_MYROOM_JOB>();
+    fields->MainJobIndex    = job == static_cast<uint8>(PChar->GetMJob()) ? 0 : job;
+    fields->SupportJobIndex = support;
+    fields->process(PSession, PChar);
+}
+
+// What it likes to be. It is as good at the new one as it was at the old one.
+auto setFavourites(const uint32 charId, const uint8 favourite, const uint8 second) -> bool
+{
+    const auto it = gRoster.find(charId);
+    if (it == gRoster.end() || !isJob(favourite) || !isJob(second) || favourite == second)
+    {
+        return false;
+    }
+
+    auto& adventurer = it->second;
+    if (!adventurer.online)
+    {
+        saveJobLevel(charId, favourite, adventurer.level);
+    }
+    else if (auto* PSession = onlineSession(charId))
+    {
+        learnJob(charId, favourite, PSession->PChar->jobs.job[static_cast<uint8>(PSession->PChar->GetMJob())]);
+        adventurer.mind["favouriteJob"] = favourite;
+        adventurer.mind["secondJob"]    = second;
+    }
+
+    adventurer.personality.favouriteJob = favourite;
+    adventurer.personality.secondJob    = second;
+    db::preparedStmt("UPDATE adventurers SET favourite_job = ?, second_job = ? WHERE charid = ?", favourite, second, charId);
+    return true;
+}
+
+// Those who still have to choose what they like to be
+auto undecided() -> sol::table
+{
+    auto found = lua.create_table();
+    for (const auto& [charId, adventurer] : gRoster)
+    {
+        if (adventurer.personality.favouriteJob == 0)
+        {
+            found.add(lua.create_table_with("id", charId, "name", adventurer.name));
+        }
+    }
+
+    return found;
+}
+
+// How many like each job best
+auto favourites() -> sol::table
+{
+    auto count = lua.create_table();
+    for (uint8 job = kFirstJob; job <= kLastJob; ++job)
+    {
+        count[job] = std::ranges::count_if(gRoster,
+                                           [&](const auto& entry)
+                                           {
+                                               return entry.second.personality.favouriteJob == job;
+                                           });
+    }
+
+    return count;
+}
+
+// Whether it knows an ability and can use it right now
+auto canUse(const uint32 charId, const uint16 abilityId) -> bool
+{
+    auto*       PSession = onlineSession(charId);
+    const auto* PAbility = ability::GetAbility(static_cast<xi::JobAbility>(abilityId));
+    if (PSession == nullptr || PAbility == nullptr)
+    {
+        return false;
+    }
+
+    auto*      PChar  = PSession->PChar.get();
+    const auto ofPet  = abilityId - std::to_underlying(xi::JobAbility::HealingRuby);
+    const bool isPets = ofPet >= 0 && PAbility->isPetAbility();
+    return (isPets ? charutils::hasPetAbility(PChar, ofPet) : charutils::hasAbility(PChar, abilityId)) != 0 &&
+           !PChar->PRecastContainer->HasRecast(xi::RecastType::Ability, PAbility->getRecastId(), PAbility->getRecastTime()) &&
+           !PChar->StatusEffectContainer->HasStatusEffect(xi::StatusEffect::Amnesia);
+}
+
+// The blue magic it has ready, which has to be chosen before a fight
+void setBlueMagic(const uint32 charId, const sol::table& spells)
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return;
+    }
+
+    auto* PChar = PSession->PChar.get();
+    if (PChar->GetMJob() != xi::Job::BLU && PChar->GetSJob() != xi::Job::BLU)
+    {
+        return;
+    }
+
+    blueutils::UnequipAllBlueSpells(PChar);
+    uint8 slot = 0;
+    for (size_t i = 1; i <= spells.size() && slot < blueutils::GetTotalSlots(PChar); ++i)
+    {
+        auto* PSpell = dynamic_cast<CBlueSpell*>(spell::GetSpell(static_cast<xi::Spell>(spells.get<uint16>(i))));
+        if (PSpell != nullptr && blueutils::HasEnoughSetPoints(PChar, PSpell, slot))
+        {
+            blueutils::SetBlueSpell(PChar, PSpell, slot, true);
+            ++slot;
+        }
+    }
+
+    charutils::BuildingCharTraitsTable(PChar);
+    PChar->UpdateHealth();
+}
+
+// Spends merit points on the first upgrade of the list that is not complete yet, and so on while there are enough. Returns how
+// many upgrades it got.
+auto spendMerits(const uint32 charId, const sol::table& wanted) -> uint32
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return 0;
+    }
+
+    auto*  PChar  = PSession->PChar.get();
+    auto&  merits = *PChar->PMeritPoints;
+    uint32 raised = 0;
+    for (size_t i = 1; i <= wanted.size(); ++i)
+    {
+        const auto merit = static_cast<xi::Merit>(wanted.get<uint16>(i));
+        if (!merits.IsMeritExist(merit))
+        {
+            continue;
+        }
+
+        const auto* PMerit = merits.GetMerit(merit);
+        for (auto before = PMerit->count; PMerit->count < PMerit->upgrade; before = PMerit->count)
+        {
+            const bool isAffordable = merits.GetMeritPoints() >= PMerit->next;
+            merits.RaiseMerit(merit);
+            if (PMerit->count == before)
+            {
+                // Either the whole group is full, or it saves for this one
+                if (!isAffordable)
+                {
+                    i = wanted.size();
+                }
+
+                break;
+            }
+
+            ++raised;
+        }
+    }
+
+    if (raised > 0)
+    {
+        charutils::SaveCharExp(PChar, PChar->GetMJob());
+        merits.SaveMeritPoints(PChar->id);
+        charutils::BuildingCharSkillsTable(PChar);
+        charutils::CalculateStats(PChar);
+        charutils::BuildingCharAbilityTable(PChar);
+        charutils::BuildingCharTraitsTable(PChar);
+        PChar->UpdateHealth();
+    }
+
+    return raised;
+}
+
+// The same with job points, which count for the job it has now
+auto spendJobPoints(const uint32 charId, const sol::table& wanted) -> uint32
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return 0;
+    }
+
+    auto&  points = *PSession->PChar->PJobPoints;
+    uint32 raised = 0;
+    for (size_t i = 1; i <= wanted.size(); ++i)
+    {
+        const auto type = static_cast<xi::JobPoint>(wanted.get<uint16>(i));
+        if (!points.IsJobPointExist(type))
+        {
+            continue;
+        }
+
+        const auto* PPoint = points.GetJobPointType(type);
+        for (auto before = PPoint->value; PPoint->value < kHighestJobPoint; before = PPoint->value)
+        {
+            points.RaiseJobPoint(type);
+            if (PPoint->value == before)
+            {
+                return raised;
+            }
+
+            ++raised;
+        }
+    }
+
+    return raised;
+}
+
+// Whether EXP becomes limit points, which give merit points
+void earnMerits(const uint32 charId, const bool on)
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession != nullptr && static_cast<bool>(PSession->PChar->MeritMode) != on)
+    {
+        PSession->PChar->MeritMode = on;
+        db::preparedStmt("UPDATE char_exp SET mode = ? WHERE charid = ? LIMIT 1", on ? 1 : 0, charId);
+    }
 }
 
 void say(const uint32 charId, const std::string& message)
@@ -1299,18 +1548,18 @@ auto findPrey(const uint32 charId, const float range, const uint8 easiest, const
     return sol::make_object(lua, CLuaBaseEntity(PNearest));
 }
 
-// The nearest monster fighting it or someone in its party
-auto findAttacker(const uint32 charId, const float range) -> sol::object
+// The monsters fighting it or someone in its party, nearest first
+auto findAttackers(const uint32 charId, const float range) -> sol::table
 {
+    auto  found    = lua.create_table();
     auto* PSession = onlineSession(charId);
     if (PSession == nullptr)
     {
-        return sol::lua_nil;
+        return found;
     }
 
-    const auto* PChar    = PSession->PChar.get();
-    CMobEntity* PNearest = nullptr;
-    float       nearest  = range;
+    const auto*                                PChar = PSession->PChar.get();
+    std::vector<std::pair<float, CMobEntity*>> attackers;
     PChar->loc.zone->ForEachMob(
         [&](CMobEntity* PMob)
         {
@@ -1321,19 +1570,19 @@ auto findAttacker(const uint32 charId, const float range) -> sol::object
             }
 
             const auto away = distance(PChar->loc.p, PMob->loc.p);
-            if (away < nearest)
+            if (away < range)
             {
-                PNearest = PMob;
-                nearest  = away;
+                attackers.emplace_back(away, PMob);
             }
         });
 
-    if (PNearest == nullptr)
+    std::ranges::sort(attackers, {}, &std::pair<float, CMobEntity*>::first);
+    for (const auto& [away, PMob] : attackers)
     {
-        return sol::lua_nil;
+        found.add(CLuaBaseEntity(PMob));
     }
 
-    return sol::make_object(lua, CLuaBaseEntity(PNearest));
+    return found;
 }
 
 //
@@ -2023,6 +2272,14 @@ void registerBody()
                       {
                           sendAction(charId, Action::Weaponskill, target->GetBaseEntity(), skillId);
                       });
+    body.set_function("ability", [](const uint32 charId, CLuaBaseEntity* target, const uint32 abilityId)
+                      {
+                          sendAction(charId, Action::JobAbility, target->GetBaseEntity(), abilityId);
+                      });
+    body.set_function("shoot", [](const uint32 charId, CLuaBaseEntity* target)
+                      {
+                          sendAction(charId, Action::Shoot, target->GetBaseEntity(), 0);
+                      });
     body.set_function("goHome", [](const uint32 charId)
                       {
                           sendAction(charId, Action::HomepointMenu, nullptr, 0);
@@ -2044,6 +2301,32 @@ void registerBody()
                               it->second.follow.reset();
                               it->second.destination = position_t{ x, y, z, 0, 0 };
                           }
+                      });
+
+    // How far it would have to walk to get there, or -1. What looks close can be a long way around a ledge.
+    body.set_function("walkLength", [](const uint32 charId, const float x, const float y, const float z) -> float
+                      {
+                          const auto* PSession = onlineSession(charId);
+                          if (PSession == nullptr || PSession->PChar->loc.zone->navMesh() == nullptr)
+                          {
+                              return -1.0f;
+                          }
+
+                          auto       from  = PSession->PChar->loc.p;
+                          const auto route = PSession->PChar->loc.zone->navMesh()->findPath(from, position_t{ x, y, z, 0, 0 }, 0.0f, AvoidLinks::No);
+                          if (!route || route->isPartial)
+                          {
+                              return -1.0f;
+                          }
+
+                          auto length = 0.0f;
+                          for (const auto& point : route->points)
+                          {
+                              length += distance(from, point.position);
+                              from = point.position;
+                          }
+
+                          return length;
                       });
 
     // Where to stand while it fights
@@ -2180,10 +2463,19 @@ void registerBody()
     body.set_function("cancelTrade", &cancelTrade);
     body.set_function("rest", &rest);
     body.set_function("leaveParty", &leaveParty);
+    body.set_function("learnJob", &learnJob);
     body.set_function("changeJob", &changeJob);
+    body.set_function("setFavourites", &setFavourites);
+    body.set_function("favourites", &favourites);
+    body.set_function("undecided", &undecided);
+    body.set_function("canUse", &canUse);
+    body.set_function("setBlueMagic", &setBlueMagic);
+    body.set_function("spendMerits", &spendMerits);
+    body.set_function("spendJobPoints", &spendJobPoints);
+    body.set_function("earnMerits", &earnMerits);
     body.set_function("say", &say);
     body.set_function("findPrey", &findPrey);
-    body.set_function("findAttacker", &findAttacker);
+    body.set_function("findAttackers", &findAttackers);
     body.set_function("setErrand", &setErrand);
     body.set_function("mindOf", [](const uint32 charId) -> sol::object
                       {
@@ -2377,16 +2669,12 @@ auto create(const CreateParams& params) -> uint32
     const auto size        = params.size.value_or(roll(0, 2));
     const auto nation      = params.nation.value_or(roll(0, 2));
     const auto personality = rollPersonality(params);
-    const auto isJob       = [](const uint8 job)
-    {
-        return job >= kFirstJob && job <= kLastJob;
-    };
-    const auto isTrait = [](const uint8 value)
+    const auto isTrait     = [](const uint8 value)
     {
         return value <= 100;
     };
 
-    if (!isValidName(params.name) || params.level < 1 || params.level > kHighestLevel || race < 1 || race > 8 || face > 15 || size > 2 || nation > 2 ||
+    if (!isValidName(params.name) || params.level < 1 || params.level > highestLevel() || race < 1 || race > 8 || face > 15 || size > 2 || nation > 2 ||
         !isJob(personality.favouriteJob) || !isJob(personality.secondJob) ||
         !isTrait(personality.courage) || !isTrait(personality.kindness) || !isTrait(personality.curiosity) ||
         !isTrait(personality.patience) || !isTrait(personality.sociability))
@@ -2468,15 +2756,7 @@ auto create(const CreateParams& params) -> uint32
                 require(db::preparedStmt(db::selected(query), adventurer.charId));
             }
 
-            constexpr auto setLevel = std::to_array<db::Query>({
-                "UPDATE char_jobs SET genkai = 75, war = ? WHERE charid = ?",
-                "UPDATE char_jobs SET genkai = 75, mnk = ? WHERE charid = ?",
-                "UPDATE char_jobs SET genkai = 75, whm = ? WHERE charid = ?",
-                "UPDATE char_jobs SET genkai = 75, blm = ? WHERE charid = ?",
-                "UPDATE char_jobs SET genkai = 75, rdm = ? WHERE charid = ?",
-                "UPDATE char_jobs SET genkai = 75, thf = ? WHERE charid = ?",
-            });
-            require(db::preparedStmt(db::selected(setLevel[personality.favouriteJob - kFirstJob]), params.level, adventurer.charId));
+            require(saveJobLevel(adventurer.charId, personality.favouriteJob, params.level));
 
             require(db::preparedStmt("INSERT INTO adventurers(charid, courage, kindness, curiosity, patience, sociability, favourite_job, second_job, home_zone, last_seen) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                      adventurer.charId,

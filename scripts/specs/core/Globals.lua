@@ -714,10 +714,11 @@ SkillchainInfo = {}
 ---@field follow fun(charId: integer, leaderId: integer, distance: number)
 ---@field travel fun(charId: integer, x: number, y: number, z: number)
 ---@field fightFrom fun(charId: integer, x: number, y: number, z: number)
+---@field walkLength fun(charId: integer, x: number, y: number, z: number): number
 ---@field roam fun(charId: integer, moveOn: boolean)
 ---@field rest fun(charId: integer, on: boolean)
 ---@field leaveParty fun(charId: integer)
----@field changeJob fun(charId: integer, job: xi.job)
+---@field changeJob fun(charId: integer, job: xi.job, support: xi.job|0)
 ---@field say fun(charId: integer, message: string)
 ---@field tell fun(charId: integer, listener: CBaseEntity, message: string)
 ---@field talk fun(charId: integer, npc: CBaseEntity)
@@ -749,7 +750,18 @@ SkillchainInfo = {}
 ---@field continueTrade fun(charId: integer): 'waiting'|'open'|'closed'
 ---@field cancelTrade fun(charId: integer)
 ---@field findPrey fun(charId: integer, range: number, easiest: xi.mobDifficulty, hardest: xi.mobDifficulty, skipId: integer, highest: integer, name: string?): CBaseEntity?
----@field findAttacker fun(charId: integer, range: number): CBaseEntity?
+---@field findAttackers fun(charId: integer, range: number): CBaseEntity[]
+---@field ability fun(charId: integer, target: CBaseEntity, ability: xi.jobAbility)
+---@field shoot fun(charId: integer, target: CBaseEntity)
+---@field canUse fun(charId: integer, ability: xi.jobAbility): boolean
+---@field learnJob fun(charId: integer, job: xi.job, level: integer)
+---@field setFavourites fun(charId: integer, favourite: xi.job, second: xi.job): boolean
+---@field favourites fun(): table<integer, integer>
+---@field undecided fun(): { id: integer, name: string }[]
+---@field setBlueMagic fun(charId: integer, spells: xi.magic.spell[])
+---@field spendMerits fun(charId: integer, merits: xi.merit[]): integer
+---@field spendJobPoints fun(charId: integer, points: xi.jp[]): integer
+---@field earnMerits fun(charId: integer, on: boolean)
 ---@field setErrand fun(charId: integer, errand: string)
 ---@field mindOf fun(charId: integer): table?
 ---@field isAdventurer fun(charId: integer): boolean
