@@ -388,6 +388,8 @@ local function pretty(name)
     return (string.gsub(name, '_', ' '))
 end
 
+gear.pretty = pretty
+
 -- "about 1 time in 20"
 local function oddsOf(chance)
     if chance >= 60 then
@@ -787,6 +789,16 @@ end
 local questIndex
 
 -- { log, id, title, npc, zone, fame, level, trades, counts } and the items it gives, or nil
+gear.questTitle = function(log, questId)
+    for _, source in pairs(sources) do
+        for _, quest in ipairs(source.quests or {}) do
+            if quest[1] == log and quest[2] == questId then
+                return quest[3]
+            end
+        end
+    end
+end
+
 gear.findQuest = function(text)
     if not questIndex then
         local rewards = {}

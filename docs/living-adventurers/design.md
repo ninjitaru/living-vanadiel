@@ -145,9 +145,10 @@ Everyone has a favourite craft. The rules are in `crafting.lua` and `work.lua`.
 
 Two rules differ from the original game, for everyone:
 
-- A failed craft gives back all ingredients. Only the crystal is used up (`CRAFT_RETURN_MATERIALS`).
-- 1 in 10 successful crafts is a critical success (`CRAFT_CRITICAL_CHANCE`). Things you use up give extra
-  ones. Gear gets a small bonus on a stat, with the augments the game already has.
+- A failed craft gives back all ingredients and the crystal (`CRAFT_RETURN_MATERIALS`).
+- 1 in 10 successful crafts is a critical success (`CRAFT_CRITICAL_CHANCE`). Things you use up come
+  out five times. Gear gets three big bonuses, and a weapon more damage too: 4 points at level 1, 16 at
+  level 75. These are the augments the game already has.
 
 ## Talking
 
@@ -208,7 +209,7 @@ one at a time while you play the first time.
 - **Everyone moves on.** Every 15 to 60 minutes they go to another hunting ground or city that suits their
   level. One level takes 4 hours plus 24 minutes per level they have, about as fast as someone who plays
   three hours a day. When you meet, they also have the gil, craft skill and gear for that time.
-- **Friends** wait for you: they get at most 2 levels ahead of you. Call them with `/tell Name come` or
+- **Friends** wait for you: they get at most 3 levels ahead of you. Call them with `/tell Name come` or
   `!call Name`, wherever they are. `!friends` lists them.
 - They greet you by how long it has been.
 
@@ -220,6 +221,45 @@ adds 10, up to 2 minutes. After 10 minutes alive the count starts again.
 
 An instance normally fails three minutes after everyone in it dies. With this on, that no longer
 happens, because everyone gets up first.
+
+**Nobody gets up next to danger.** The server looks for monsters that would attack right away. If there
+are any, the player gets up at the nearest place none of them notices, 20 to 220 yalms away. If there is
+no such place, they get up where they fell with Gestation, an effect from the game that hides them from
+every monster for two minutes (`REVIVE_PROTECTION`). They can not act either, and can cancel it.
+
+## Level and EXP
+
+The game has no limit for levels in a party, but EXP is worked out from the highest level in it. Anyone
+below that gets less, and much less from 8 levels on. So an adventurer above you fights at your level
+while you are together (`syncLevel` in `adventurers.lua`). Everybody gets full EXP, and what it earns
+goes to its real level, which it has again when you part. Friends stay at most 3 levels ahead.
+
+This is not the Level Sync of the game, which needs level 10 and takes away buffs and TP.
+
+## Skillchains and magic bursts
+
+- **Level:** a skillchain is level 1 to 4. Level 4 is a second Light or Darkness, and nothing links after it.
+- **Links:** every further one in a row does more, and the server counts to 5. The most is level 4 on the
+  fifth, 2.7 times the damage of the last hit, which takes six weapon skills.
+- **Time:** wait 3 seconds after a weapon skill. The first has 10 seconds to link, then 9, 8 and so on.
+- **Magic burst:** a spell of the skillchain's element that finishes while it is open does about twice
+  the damage.
+
+What they do, in `chains.lua`:
+
+- **The best order.** They look at the real weapon skills of everyone who has TP, and find the order that
+  does the most damage in total. Level 4 needs a weapon skill with Light or Darkness of its own, mostly
+  from the best weapons. Without one, the best they can do ends at level 3.
+- **Together.** They keep their TP for up to 15 seconds until everyone in the plan is ready, and never use
+  something that would break an open skillchain. If you do not take your turn, one of them does.
+- **Bursts.** Casters save their MP for it, and pick the element the monster resists least.
+- **Teaching.** They say what they open with, what you should use, when, and what that gives. After three
+  times they are brief. Ask "how do skillchains work?" for an explanation with a pair for the two of you.
+
+Every player also gets help on the screen (`skillchain_help.lua`), alone too. Bars show how long to wait, which
+of your weapon skills links, what it makes and how much it adds, and what a burst is worth. Chat
+lines say the same, and why one did not work. Choose with `!chains on`, `bars`, `chat` or `off`.
+The server can not change the menus of the game, so it can not be shown inside the weapon skill list.
 
 ## Creating a pretend player
 
@@ -287,10 +327,13 @@ The correct option differs per quest, so each supported quest has a short recipe
 23 were found by trying the 164 gear quests with their own scripts. If a step fails, the adventurer drops
 the quest instead of getting stuck.
 
-There are two ways to help each other:
+You can help each other:
 
-- **You help them.** They ask for help with a step of their own quest.
-- **They help you.** They join your party and fight. The normal quest script tracks your progress.
+- **They help you.** Ask "help me with The Seamstress", or "can we do a quest together?". They give you what
+  they can spare, hunt the rest with you, lead you to everyone in turn and tell you what to do there.
+- **You help them.** Now and then they ask for help with something a quest of their own needs.
+- **Which ones.** The 23 quests in `quest_steps.lua`. `together` in there has every step and how to tell
+  that it is done, so they also notice when you did one alone. Say "next" if they missed it.
 
 ## Catching up on real time
 

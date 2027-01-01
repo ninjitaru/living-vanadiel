@@ -244,6 +244,48 @@ describe('Adventurers and a player', function()
         assert(adventurer():getMainLvl() == level, 'Expected it to keep its level')
     end)
 
+    it('match the level of the player, who gets full EXP, and keep what they earn', function()
+        -- With a healer there is no reason to change jobs
+        create({ level = 16 })
+        meet(xi.job.WHM, 10)
+        assert(adventurer():getMainLvl() == 16, 'precondition: it is ahead')
+        team()
+        assert(adventurer():getMainLvl() == 10, string.format('Expected it to match level 10, but it has %u', adventurer():getMainLvl()))
+        assert(adventurer():getJobLevel(xi.job.WAR) == 16, 'Expected its real level to stay')
+
+        -- The same monster gives the same, whatever its real level
+        local function earn()
+            local gains = {}
+            for _, member in ipairs({ player, adventurer() }) do
+                member:addListener('EXPERIENCE_POINTS', 'TEST_EXP', function(_, _, exp)
+                    gains[#gains + 1] = exp
+                end)
+            end
+
+            local mob = nearestMob()
+            mob:setMobLevel(13)
+            player:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
+            adventurer():setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
+            mob:updateClaim(player)
+            mob:takeDamage(mob:getHP(), player, xi.attackType.PHYSICAL, xi.damageType.SLASHING)
+            tickFor(3)
+            return gains
+        end
+
+        local gains = earn()
+        assert(#gains == 2, string.format('Expected both to get EXP, but %u did', #gains))
+        assert(gains[1] >= 100, string.format('Expected full EXP, but got %u', gains[1]))
+        assert(gains[1] == gains[2], string.format('Expected the same for both, but got %u and %u', gains[1], gains[2]))
+
+        player:setLevel(12)
+        tickFor(3)
+        assert(adventurer():getMainLvl() == 12, string.format('Expected it to go up with the player, but it has %u', adventurer():getMainLvl()))
+
+        player.actions:leaveParty()
+        tickFor(4)
+        assert(adventurer():getMainLvl() == 16, string.format('Expected its own level back, but it has %u', adventurer():getMainLvl()))
+    end)
+
     it('pick an easier fight after losing one', function()
         create({ courage = 100, curiosity = 0 })
         meet()

@@ -16,8 +16,9 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Crafting, quests for gear, spelling mistakes, friends, 150 people (part 5)
 - [x] Catching up on time away, and remembering the player
 - [x] Find the best number of adventurers
-- [ ] One quest together with the player
-- [ ] Count how often an AI would be called, before connecting any
+- [x] Quests together, skillchains, level sync and a safer revive (part 6)
+- [x] Count how often an AI would be called, before connecting any
+- [ ] Read that count after some real playing, then decide
 
 All of this works without the game. Nobody has seen it in the real game yet. The
 Windows setup steps come from the LandSandBoat guides and have not been tried on the PC.
@@ -128,9 +129,9 @@ server picks up changes to that file without a restart. See [design.md](design.m
 
 | Tests in `scripts/tests/systems/` | What they check |
 |---|---|
-| `adventurers_together.lua` (16) | Personality, following, fighting, levels, jobs, leaving, death |
+| `adventurers_together.lua` (17) | Personality, following, fighting, levels, jobs, leaving, death |
 | `adventurers_travel.lua` (6) | Where monsters are, routes, leaving a city to hunt, travelling unseen |
-| `revive_in_place.lua` (7) | Waiting times, full HP and MP, no EXP loss, adventurers too |
+| `revive_in_place.lua` (11) | Waiting times, getting up away from a crowd or hidden in it, full HP and MP, no EXP loss, adventurers too |
 
 ### Try it in the game
 
@@ -187,7 +188,7 @@ See [design.md](design.md) for the rules.
 | `adventurers_words.lua` (7) | Misspelled places, items, quests and keywords, and small talk |
 | `unattended_quests.lua` (24) | Every quest they can do, from start to reward |
 | `adventurers_life.lua` (7) | 12 per zone, time away, crafting, notice board, locked doors |
-| `crafting/fork_rules.lua` (4) | Ingredients back, critical success |
+| `crafting/fork_rules.lua` | Ingredients back, critical success |
 
 ### How many is best?
 
@@ -228,6 +229,40 @@ Run `py -3 .\tools\dbtool.py update` and rebuild first.
 - The other 141 gear quests. They need fights, key items or steps in between
 - Battlefields together
 - Moving on while no player is online at all. They catch up when you meet them
+
+## Part 6: quests and skillchains together
+
+See [design.md](design.md) for the rules.
+
+| Part | Where |
+|---|---|
+| Quests together | `scripts/globals/adventurers/helping.lua`, `quest_steps.lua` |
+| Skillchains and magic bursts | `scripts/globals/adventurers/chains.lua` |
+| Help on the screen, for every player | `scripts/globals/skillchain_help.lua`, `!chains` |
+| What a skillchain would become | `src/map/lua/lua_skillchain_info.cpp` |
+| A safe place to get up | `src/map/utils/safespot.cpp` |
+
+| Tests in `scripts/tests/systems/` | What they check |
+|---|---|
+| `together_on_quests.lua` (27) | Every step of every quest as a player, one from start to end, helping each other |
+| `adventurers_chains.lua` (8) | The best order against trying all of them, a long one in a real fight, bursts, teaching |
+| `skillchain_help.lua` (6) | The same result as the game, bars, chat lines, mistakes, turning it off |
+
+### Would an AI be worth it?
+
+Nothing calls an AI. Every private message or party line that nobody understands adds one to the server
+variable `[Adventurers]unknownChat`. To see it:
+`SELECT value FROM server_variables WHERE name = '[Adventurers]unknownChat';`
+
+### Try it in the game
+
+- [ ] An older `settings/main.lua` can get `REVIVE_PROTECTION = 120` and `ENABLE_SKILLCHAIN_HELP = true`
+- [ ] Use a weapon skill. Bars should show up with a wait, then your next weapon skill and its bonus. Nobody
+  has seen how they look yet. `!chains chat` turns them off
+- [ ] Team up with one above your level. The party list should show it at your level
+- [ ] Keep 1000 TP next to one. It should open and tell you what to use
+- [ ] Say "help me with The Seamstress" to one near San d'Oria
+- [ ] Fall among aggressive monsters. You should get up somewhere quiet
 
 ## Testing without the game
 

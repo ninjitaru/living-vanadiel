@@ -105,6 +105,7 @@ constexpr auto  kInviteReplyDelay = 3s;
 constexpr auto  kLoginRetryDelay  = 60s;
 constexpr auto  kCostReportPeriod = 5min;
 constexpr auto  kThinkInterval    = 1s;
+constexpr auto  kLeftAfter        = 3s;    // A player who changes zone is out of the party for a moment
 constexpr auto  kDefaultLegTime   = 5min;  // to cross a zone that nobody is watching
 constexpr float kFallingBehind    = 10.0f; // Yalms behind the player it follows
 constexpr float kCatchUp          = 1.2f;
@@ -122,7 +123,7 @@ constexpr auto   kMaxStay          = 60min;
 constexpr double kHoursPerLevel    = 4.0;
 constexpr double kHoursMoreByLevel = 0.4; // for each level they have
 constexpr uint8  kHighestLevel     = 75;
-constexpr uint8  kFriendGap        = 2; // Levels a friend gets ahead of its player at most while they are apart
+constexpr uint8  kFriendGap        = 3; // Levels a friend gets ahead of its player at most while they are apart
 
 // The jobs a new character can pick
 constexpr uint8 kFirstJob = 1;
@@ -624,7 +625,7 @@ void finishLeaving(Adventurer& adventurer, const CCharEntity* PChar, const timer
 {
     const auto name = PChar->getName();
 
-    adventurer.level    = PChar->GetMLevel();
+    adventurer.level    = PChar->jobs.job[static_cast<uint8>(PChar->GetMJob())]; // not the one it has next to a player
     adventurer.lastSeen = earth_time::timestamp();
     db::preparedStmt("UPDATE adventurers SET last_seen = ? WHERE charid = ?", adventurer.lastSeen, adventurer.charId);
 
@@ -854,6 +855,14 @@ auto findCompanion(CCharEntity* PChar) -> CCharEntity*
     return PFound;
 }
 
+// Whether a player who was in the party is right here but not in it any more. Elsewhere the party may still be loading.
+auto hasLeft(const CCharEntity* PPlayer, const CCharEntity* PChar) -> bool
+{
+    return PPlayer != nullptr && PPlayer->loc.zone == PChar->loc.zone && PPlayer->status == xi::Status::Normal && PPlayer->PParty != PChar->PParty;
+}
+
+void leaveParty(uint32 charId);
+
 void think(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point tick)
 {
     if (tick < adventurer.nextThink)
@@ -880,6 +889,12 @@ void think(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point t
         companion.charId   = PCompanion->id;
         companion.pos      = PCompanion->loc.p;
         companion.lastSeen = tick;
+    }
+    else if (hasLeft(zoneutils::GetChar(companion.charId), PChar) && tick - companion.lastSeen > kLeftAfter)
+    {
+        // They left the party, so there is nobody to wait for
+        leaveParty(PChar->id);
+        companion = {};
     }
 
     const auto secondsSince = [&](const timer::time_point then) -> double
@@ -1797,7 +1812,7 @@ auto friendsOf(const uint32 playerId) -> sol::table
             auto        level    = levelNow(adventurer);
             if (PSession != nullptr)
             {
-                level = PSession->PChar->GetMLevel();
+                level = PSession->PChar->jobs.job[static_cast<uint8>(PSession->PChar->GetMJob())];
             }
             else if (const auto* PPlayer = zoneutils::GetChar(playerId))
             {

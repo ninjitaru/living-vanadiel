@@ -18,7 +18,7 @@ local travel   = xi.adventurers.travel
 
 local newMeeting = 3600 -- Seconds apart before it counts as meeting again
 local trustEvery = 300  -- Seconds together for one more point
-local friendGap  = 2    -- Levels a friend gets ahead of its player at most while they are apart
+local friendGap  = 3    -- Levels a friend gets ahead of its player at most while they are apart
 
 -- It never changes, and everyone gets their turn
 bonds.favouriteCraft = function(adventurer)
@@ -87,7 +87,7 @@ bonds.greet = function(adventurer, mind, player)
     end
 
     if again then
-        local level = adventurer:getMainLvl()
+        local level = adventurer:getJobLevel(adventurer:getMainJob())
         talk.speak(mind, string.format('%s! It has been %s. I am level %u now.', player:getName(), sinceThen(apart), level))
         if bond.isFriend then
             talk.speak(mind, 'It is good to be back with a friend.')

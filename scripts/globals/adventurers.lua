@@ -4,8 +4,10 @@
 -- See docs/living-adventurers/design.md
 -----------------------------------
 require('scripts/globals/adventurers/bonds')
+require('scripts/globals/adventurers/chains')
 require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
+require('scripts/globals/adventurers/helping')
 require('scripts/globals/adventurers/people')
 require('scripts/globals/adventurers/talk')
 require('scripts/globals/adventurers/travel')
@@ -15,8 +17,10 @@ xi = xi or {}
 xi.adventurers = xi.adventurers or {}
 
 local bonds    = xi.adventurers.bonds
+local chains   = xi.adventurers.chains
 local crafting = xi.adventurers.crafting
 local gear     = xi.adventurers.gear
+local helping  = xi.adventurers.helping
 local talk     = xi.adventurers.talk
 local travel   = xi.adventurers.travel
 local work     = xi.adventurers.work
@@ -40,6 +44,8 @@ local settings =
     followAfter      = 4,   -- Seconds before they come after a player who left the zone
     waitForPrey      = 60,  -- Seconds without anything to hunt before they try another zone
     caution          = 900, -- Seconds they pick easier fights after dying
+    healerReserve    = 50,  -- Percent of MP below which healers only heal
+    afterCast        = 2.5, -- Seconds after a spell before the next one
     talkRange        = 5,   -- Yalms to a shopkeeper or someone to trade with
 }
 
@@ -65,37 +71,89 @@ local raceGear =
     [xi.race.GALKA   ] = { xi.item.GALKAN_SURCOAT,    xi.item.GALKAN_BRACERS,    xi.item.GALKAN_BRAGUETTE,  xi.item.GALKAN_SANDALS     },
 }
 
--- The first weapon skill of each kind of weapon
-local weaponSkill =
-{
-    [xi.skill.HAND_TO_HAND] = xi.weaponskill.COMBO,
-    [xi.skill.DAGGER      ] = xi.weaponskill.WASP_STING,
-    [xi.skill.SWORD       ] = xi.weaponskill.FAST_BLADE,
-    [xi.skill.GREAT_SWORD ] = xi.weaponskill.HARD_SLASH,
-    [xi.skill.AXE         ] = xi.weaponskill.RAGING_AXE,
-    [xi.skill.GREAT_AXE   ] = xi.weaponskill.SHIELD_BREAK,
-    [xi.skill.SCYTHE      ] = xi.weaponskill.SLICE,
-    [xi.skill.CLUB        ] = xi.weaponskill.SHINING_STRIKE,
-    [xi.skill.STAFF       ] = xi.weaponskill.HEAVY_SWING,
-}
-
 -- Best spell first: { spell, level }
 local cures =
 {
-    [xi.job.WHM] = { { xi.magic.spell.CURE_III, 21 }, { xi.magic.spell.CURE_II, 11 }, { xi.magic.spell.CURE, 1 } },
-    [xi.job.RDM] = { { xi.magic.spell.CURE_III, 26 }, { xi.magic.spell.CURE_II, 14 }, { xi.magic.spell.CURE, 3 } },
+    [xi.job.WHM] =
+    {
+        { xi.magic.spell.CURE_IV,      41 },
+        { xi.magic.spell.CURE_III,     21 },
+        { xi.magic.spell.CURE_II,      11 },
+        { xi.magic.spell.CURE,          1 },
+    },
+
+    [xi.job.RDM] =
+    {
+        { xi.magic.spell.CURE_IV,      48 },
+        { xi.magic.spell.CURE_III,     26 },
+        { xi.magic.spell.CURE_II,      14 },
+        { xi.magic.spell.CURE,          3 },
+    },
 }
 
 local nukes =
 {
     [xi.job.BLM] =
     {
-        { xi.magic.spell.THUNDER,  21 },
-        { xi.magic.spell.BLIZZARD, 17 },
-        { xi.magic.spell.FIRE,     13 },
-        { xi.magic.spell.AERO,      9 },
-        { xi.magic.spell.WATER,     5 },
-        { xi.magic.spell.STONE,     1 },
+        { xi.magic.spell.THUNDER_IV,   75 },
+        { xi.magic.spell.BLIZZARD_IV,  74 },
+        { xi.magic.spell.FIRE_IV,      73 },
+        { xi.magic.spell.AERO_IV,      72 },
+        { xi.magic.spell.WATER_IV,     70 },
+        { xi.magic.spell.STONE_IV,     68 },
+        { xi.magic.spell.THUNDER_III,  66 },
+        { xi.magic.spell.BLIZZARD_III, 64 },
+        { xi.magic.spell.FIRE_III,     62 },
+        { xi.magic.spell.AERO_III,     59 },
+        { xi.magic.spell.WATER_III,    55 },
+        { xi.magic.spell.STONE_III,    51 },
+        { xi.magic.spell.THUNDER_II,   46 },
+        { xi.magic.spell.BLIZZARD_II,  42 },
+        { xi.magic.spell.FIRE_II,      38 },
+        { xi.magic.spell.AERO_II,      34 },
+        { xi.magic.spell.WATER_II,     30 },
+        { xi.magic.spell.STONE_II,     26 },
+        { xi.magic.spell.THUNDER,      21 },
+        { xi.magic.spell.BLIZZARD,     17 },
+        { xi.magic.spell.FIRE,         13 },
+        { xi.magic.spell.AERO,          9 },
+        { xi.magic.spell.WATER,         5 },
+        { xi.magic.spell.STONE,         1 },
+    },
+}
+
+-- What healers add to a skillchain when everyone is well
+local burstSpells =
+{
+    [xi.job.BLM] = nukes[xi.job.BLM],
+    [xi.job.WHM] =
+    {
+        { xi.magic.spell.BANISH_III,   65 },
+        { xi.magic.spell.HOLY,         50 },
+        { xi.magic.spell.BANISH_II,    30 },
+        { xi.magic.spell.BANISH,        5 },
+    },
+
+    [xi.job.RDM] =
+    {
+        { xi.magic.spell.THUNDER_III,  75 },
+        { xi.magic.spell.BLIZZARD_III, 73 },
+        { xi.magic.spell.FIRE_III,     71 },
+        { xi.magic.spell.AERO_III,     69 },
+        { xi.magic.spell.WATER_III,    67 },
+        { xi.magic.spell.STONE_III,    65 },
+        { xi.magic.spell.THUNDER_II,   60 },
+        { xi.magic.spell.BLIZZARD_II,  55 },
+        { xi.magic.spell.FIRE_II,      50 },
+        { xi.magic.spell.AERO_II,      45 },
+        { xi.magic.spell.WATER_II,     40 },
+        { xi.magic.spell.STONE_II,     35 },
+        { xi.magic.spell.THUNDER,      29 },
+        { xi.magic.spell.BLIZZARD,     24 },
+        { xi.magic.spell.FIRE,         19 },
+        { xi.magic.spell.AERO,         14 },
+        { xi.magic.spell.WATER,         9 },
+        { xi.magic.spell.STONE,         4 },
     },
 }
 
@@ -147,7 +205,7 @@ local function prepare(adventurer, mind)
 
     gear.wearBest(adventurer)
     learn(adventurer, cures[job])
-    learn(adventurer, nukes[job])
+    learn(adventurer, burstSpells[job])
     travel.learn(adventurer)
     crafting.learnRanks(adventurer)
 
@@ -207,6 +265,35 @@ local function hasRole(job, role)
     end
 
     return role == 'fighter' and not isHealer[job] and job ~= xi.job.BLM
+end
+
+-- The highest level in a party counts for everyone's EXP. So next to a player it is never above them. What it earns still
+-- goes to its real level, which it has again after they part.
+local function syncLevel(adventurer, mind, companion)
+    if
+        adventurer:hasStatusEffect(xi.effect.LEVEL_SYNC) or
+        adventurer:hasStatusEffect(xi.effect.LEVEL_RESTRICTION) or
+        (not companion and mind.hasGroup)
+    then
+        return
+    end
+
+    local real = adventurer:getJobLevel(adventurer:getMainJob())
+    local cap  = companion and companion:getMainLvl() or 0
+    if cap >= real then
+        cap = 0
+    end
+
+    if
+        adventurer:levelRestriction() ~= cap or
+        (cap > 0 and adventurer:getMainLvl() > cap)
+    then
+        adventurer:levelRestriction(cap)
+        if cap > 0 and not mind.notes.saidLevel then
+            mind.notes.saidLevel = true
+            talk.speak(mind, string.format('I am level %u, but with you I fight like level %u. That way you lose no EXP.', real, cap))
+        end
+    end
 end
 
 -- The level it would have in a job. Among friends it can fill a gap with any job, as good as its best one if that is not
@@ -361,18 +448,49 @@ local function cureSomeone(adventurer, mind, companion)
     return worst:getHPP() < 45 + mind.kindness * 0.3 and cast(adventurer, mind, worst, spells, 6)
 end
 
+-- A spell of the skillchain's element that lands in time. Healers keep enough MP to cure.
+local function burst(adventurer, mind, target)
+    local job    = adventurer:getMainJob()
+    local spells = burstSpells[job]
+    if
+        not spells or
+        mind.now < (mind.nextBurst or 0) or
+        (isHealer[job] and adventurer:getMPP() < settings.healerReserve)
+    then
+        return false
+    end
+
+    local spell = chains.findBurst(adventurer, target, spells)
+    if not spell then
+        return false
+    end
+
+    AdventurerBody.cast(adventurer:getID(), target, spell)
+    mind.nextBurst = mind.now + GetSpell(spell):getCastTime() / 1000 + settings.afterCast
+    mind.nextCast  = mind.nextBurst
+    return true
+end
+
 local function fight(adventurer, mind, companion, target)
     if cureSomeone(adventurer, mind, companion) then
         return
     end
 
-    local skill = weaponSkill[adventurer:getWeaponSkillType(xi.slot.MAIN)]
-    if skill and adventurer:getTP() >= 1000 then
+    chains.comment(adventurer, mind, companion, target)
+    if burst(adventurer, mind, target) then
+        return
+    end
+
+    local skill = chains.choose(adventurer, mind, companion, target)
+    if skill then
+        mind.holdsSince = nil
         AdventurerBody.weaponSkill(adventurer:getID(), target, skill)
         return
     end
 
-    cast(adventurer, mind, target, nukes[adventurer:getMainJob()], 12)
+    if not chains.isComing(adventurer, mind, target) then
+        cast(adventurer, mind, target, nukes[adventurer:getMainJob()], 12)
+    end
 end
 
 -- The monster someone in the party is fighting, or one that is attacking them
@@ -447,10 +565,13 @@ local function answerTreasure(adventurer, mind, companion)
     for _, entry in ipairs(AdventurerBody.treasure(adventurer:getID())) do
         local wants = not companion and adventurer:getFreeSlotsCount() > 3
         if companion then
-            local plan = mind.notes.plan
-            local suitsThem = gear.improves(companion, entry.item) ~= nil or
-                (plan and plan.item == entry.item)
-            wants = not suitsThem and gear.improves(adventurer, entry.item) ~= nil
+            local plan      = mind.notes.plan
+            local isPlanned = plan and plan.item == entry.item
+            local suitsThem = gear.improves(companion, entry.item) ~= nil or isPlanned
+            wants           = not suitsThem and gear.improves(adventurer, entry.item) ~= nil
+            if isPlanned and plan.mine then
+                wants = true
+            end
         end
 
         AdventurerBody.answerTreasure(adventurer:getID(), entry.slot, wants)
@@ -488,6 +609,7 @@ local function sayGoodbye(adventurer, mind)
     mind.notes.greeted  = false
     mind.nextErrand     = 0
     mind.notes.plan     = nil
+    mind.notes.quest    = nil
     mind.notes.together = nil
     mind.notes.offer    = nil
 end
@@ -536,7 +658,11 @@ local function leadToPrey(adventurer, mind, companion)
         return false
     end
 
-    if companion:hasItem(plan.item) then
+    if plan.mine and gear.spare(adventurer, plan.item) >= plan.count then
+        mind.notes.plan = nil
+        helping.thank(mind, plan)
+        return false
+    elseif not plan.mine and companion:getItemCount(plan.item) >= plan.count then
         mind.notes.plan = nil
         talk.speak(mind, string.format('There it is, your %s! That was worth it.', gear.itemName(plan.item)))
         return false
@@ -630,14 +756,16 @@ local function travelTogether(adventurer, mind, companion)
         not companion:isEngaged() and
         not isResting(adventurer) and
         adventurer:getHPP() > 60 and
-        leadToPrey(adventurer, mind, companion)
+        (leadToPrey(adventurer, mind, companion) or helping.lead(adventurer, mind, companion))
     then
         return
     end
 
     if not companion:isEngaged() then
         checkGear(adventurer, mind)
-        talk.suggest(adventurer, mind, companion)
+        if not helping.askForHelp(adventurer, mind, companion) then
+            talk.suggest(adventurer, mind, companion)
+        end
     end
 
     -- Keep up with the player before sitting down
@@ -716,14 +844,15 @@ local function goElsewhere(adventurer, mind)
     return false
 end
 
--- It lost a fight. The next one is easier and with another monster, and after three it tries somewhere else.
+-- It lost a fight. The next one is easier and with another monster. After three, or when no place is safe, it goes elsewhere.
 local function learnFromDeath(adventurer, mind)
     mind.losses   = (mind.losses or 0) + 1
     mind.lostAt   = mind.now
     mind.skipPrey = mind.prey
     mind.chasing  = nil
     mind.nextStep = 0
-    if mind.losses % 3 == 0 and mind.errand == 'hunt' and not mind.inParty then
+    local isBad   = mind.losses % 3 == 0 or adventurer:hasStatusEffect(xi.effect.GESTATION)
+    if isBad and mind.errand == 'hunt' and not mind.inParty then
         goElsewhere(adventurer, mind)
     end
 end
@@ -963,6 +1092,7 @@ xi.adventurers.onThink = function(adventurer, mind, companion)
         crafting.learnRanks(adventurer)
     end
 
+    syncLevel(adventurer, mind, companion)
     prepare(adventurer, mind)
     talk.speakNext(adventurer, mind)
 
