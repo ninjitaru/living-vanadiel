@@ -339,6 +339,10 @@ xi.settings.main =
     REVIVE_PROTECTION   = 120,   -- Seconds that monsters can not see them, when there is no safe place close by.
     REVIVE_STREAK_RESET = 600,   -- Seconds alive after which deaths are counted from the start again.
 
+    -- STRONG MONSTERS IN ESCHA - RU'AUN
+    -- Eleven of them wait there for a party. They drop Eschite Ore for the best armor and give Domain Points for Zurim in Norg.
+    ESCHA_HUNT_RESPAWN = 600, -- Seconds until one comes back. 0 = they never appear. (Retail = 0, players call them with items)
+
     -- SKILLCHAIN HELP
     -- Shows what the next weapon skill makes of an open skillchain, and what a magic burst is worth. Players choose how with !chains.
     ENABLE_SKILLCHAIN_HELP = true, -- true/false.

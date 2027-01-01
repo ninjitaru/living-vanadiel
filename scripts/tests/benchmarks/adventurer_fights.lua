@@ -92,6 +92,19 @@ local fights    =
     { name = 'king99 Khimaira',                 level = 99, zone = xi.zone.CAEDARVA_MIRE,           mob = 'Khimaira'            },
     { name = 'king99 Tiamat',                   level = 99, zone = xi.zone.ATTOHWA_CHASM,           mob = 'Tiamat'              },
 
+    -- The strong ones of Escha - Ru'Aun
+    { name = 'escha99 Pakecet',                  level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Pakecet' },
+    { name = 'escha99 Ark Angel HM',             level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Ark_Angel_HM' },
+    { name = 'escha99 Ark Angel MR',             level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Ark_Angel_MR' },
+    { name = 'escha99 Ark Angel TT',             level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Ark_Angel_TT' },
+    { name = 'escha99 Ark Angel EV',             level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Ark_Angel_EV' },
+    { name = 'escha99 Ark Angel GK',             level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Ark_Angel_GK' },
+    { name = 'escha99 Byakko',                   level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Byakko' },
+    { name = 'escha99 Genbu',                    level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Genbu' },
+    { name = 'escha99 Seiryu',                   level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Seiryu' },
+    { name = 'escha99 Suzaku',                   level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Suzaku' },
+    { name = 'escha99 Kouryu',                   level = 99, zone = xi.zone.ESCHA_RUAUN, mob = 'Kouryu' },
+
     -- Players used to bring more than one party for these
     { name = 'giant75 King Vinegarroon',   level = 75, zone = xi.zone.WESTERN_ALTEPA_DESERT, mob = 'King_Vinegarroon'    },
     { name = 'giant75 Serket',             level = 75, zone = xi.zone.GARLAIGE_CITADEL,      mob = 'Serket'              },

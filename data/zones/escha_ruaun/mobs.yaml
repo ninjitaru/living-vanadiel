@@ -109,7 +109,12 @@ templates:
       spawn:
         type: [scripted]
       stats:
+        hp: 60000
         mp: 99999
+    loot:
+      drops:
+        - chance: common
+          item:   chunk_of_eschite_ore
 
   Ark_Angel_GK:
     id:         236
@@ -153,6 +158,12 @@ templates:
         true_detection: true
       spawn:
         type: [scripted]
+      stats:
+        hp: 60000
+    loot:
+      drops:
+        - chance: common
+          item:   chunk_of_eschite_ore
 
   Ark_Angel_HM:
     id:         237
@@ -197,6 +208,12 @@ templates:
         true_detection: true
       spawn:
         type: [scripted]
+      stats:
+        hp: 60000
+    loot:
+      drops:
+        - chance: common
+          item:   chunk_of_eschite_ore
 
   Ark_Angel_MR:
     id:         238
@@ -240,6 +257,12 @@ templates:
         true_detection: true
       spawn:
         type: [scripted]
+      stats:
+        hp: 60000
+    loot:
+      drops:
+        - chance: common
+          item:   chunk_of_eschite_ore
 
   Ark_Angel_TT:
     id:      242
@@ -308,6 +331,12 @@ templates:
         true_detection: true
       spawn:
         type: [scripted]
+      stats:
+        hp: 60000
+    loot:
+      drops:
+        - chance: common
+          item:   chunk_of_eschite_ore
 
   Ark_Angels_Gnat:
     id:         6991
@@ -512,7 +541,12 @@ templates:
       spawn:
         type: [scripted]
       stats:
+        hp: 80000
         mp: 99999
+    loot:
+      drops:
+        - chance: uncommon
+          item:   chunk_of_eschite_ore
 
   Duke_Vepar:
     id:         6987
@@ -938,7 +972,12 @@ templates:
       spawn:
         type: [scripted]
       stats:
+        hp: 80000
         mp: 99999
+    loot:
+      drops:
+        - chance: uncommon
+          item:   chunk_of_eschite_ore
 
   Hanbi:
     id:         5676
@@ -1551,7 +1590,12 @@ templates:
       spawn:
         type: [scripted]
       stats:
-        mp: 99999
+        hp: 120000
+        mp:  99999
+    loot:
+      drops:
+        - chance: always
+          item:   chunk_of_eschite_ore
 
   Ma:
     id:         5668
@@ -1827,7 +1871,12 @@ templates:
       spawn:
         type: [scripted]
       stats:
+        hp: 60000
         mp: 99999
+    loot:
+      drops:
+        - chance: common
+          item:   chunk_of_eschite_ore
 
   Pakecets_Pugil:
     id:         5689
@@ -2010,7 +2059,12 @@ templates:
       spawn:
         type: [scripted]
       stats:
+        hp: 80000
         mp: 99999
+    loot:
+      drops:
+        - chance: uncommon
+          item:   chunk_of_eschite_ore
 
   Suzaku_ER:
     id:           5692
@@ -2039,7 +2093,12 @@ templates:
       spawn:
         type: [scripted]
       stats:
+        hp: 80000
         mp: 99999
+    loot:
+      drops:
+        - chance: uncommon
+          item:   chunk_of_eschite_ore
 
   Tenodera:
     id:         6986

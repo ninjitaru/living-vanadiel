@@ -8,6 +8,7 @@ local domainInvasionFence = { pos = { x = 0.0, z = -210.0 }, radius = 25.0 }
 
 zoneObject.onInitialize = function(zone)
     zone:registerCylindricalTriggerArea(1, domainInvasionFence.pos.x, domainInvasionFence.pos.z, domainInvasionFence.radius)
+    xi.eschaHunts.onInitialize(zone)
 end
 
 zoneObject.onZoneIn = function(player, prevZone)
