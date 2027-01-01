@@ -731,7 +731,12 @@ SkillchainInfo = {}
 ---@field mail fun(charId: integer, receiverId: integer, item: xi.item, quantity: integer): boolean
 ---@field bond fun(charId: integer, playerId: integer): table
 ---@field saveBond fun(charId: integer, playerId: integer, bond: table)
----@field friendsOf fun(playerId: integer): { id: integer, name: string, level: integer, zone: xi.zone, online: boolean }[]
+---@field friendsOf fun(playerId: integer): { id: integer, name: string, level: integer, zone: xi.zone, online: boolean, sociability: integer, kindness: integer, courage: integer, job: xi.job }[]
+---@field remember fun(charId: integer, playerId: integer, kind: string, detail: string)
+---@field memories fun(charId: integer, playerId: integer, count: integer): { kind: string, detail: string, at: integer }[]
+---@field askAi fun(charId: integer, playerId: integer, kind: string, scene: string)
+---@field takeAnswers fun(): { charId: integer, playerId: integer, kind: string, answer: string }[]
+---@field aiUsage fun(): { today: integer, month: integer, seenAt: integer, kinds: { kind: string, calls: integer, read: integer, written: integer, stopped: integer }[] }
 ---@field call fun(charId: integer, player: CBaseEntity): ''|'unknown'|'full'|'here'|'busy'
 ---@field pick fun(charId: integer, option: integer)
 ---@field online fun(): integer[]

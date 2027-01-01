@@ -105,6 +105,7 @@ constexpr auto  kInviteReplyDelay  = 3s;
 constexpr auto  kLoginRetryDelay   = 60s;
 constexpr auto  kCostReportPeriod  = 5min;
 constexpr auto  kThinkInterval     = 1s;
+constexpr auto  kPlayerInterval    = 5s;    // between looks at whether somebody wants to write to a player
 constexpr auto  kLeftAfter         = 3s;    // A player who changes zone is out of the party for a moment
 constexpr auto  kDefaultLegTime    = 5min;  // to cross a zone that nobody is watching
 constexpr float kFallingBehind     = 10.0f; // Yalms behind the player it follows
@@ -165,6 +166,8 @@ struct Bond
     uint32 met{ 0 };   // times they met again after a while
     uint32 trust{ 0 }; // grows with everything they do together
     uint32 lastSeen{ 0 };
+    uint8  relation{ 0 }; // what they agreed to be, see bonds.lua
+    uint32 lastTalk{ 0 }; // when it last wrote to them by itself
 };
 
 struct Adventurer
@@ -233,6 +236,7 @@ std::map<uint32, Adventurer>            gRoster;
 std::map<xi::ZoneId, timer::time_point> gLastPlayerSeen;
 Cost                                    gCost;
 bool                                    gPopulate = false;
+std::map<uint32, timer::time_point>     gNextPlayerTick;
 
 auto sessionAddress(const uint32 charId) -> IPP
 {
@@ -1033,8 +1037,8 @@ void update(Adventurer& adventurer, const timer::time_point tick)
         answerInvite(adventurer, PSession, tick);
         think(adventurer, PChar, tick);
 
-        // Trading only works close together
-        if (PChar->TradePending.entity.UniqueNo == 0 && tick >= adventurer.standStillUntil)
+        // Nobody walks off while they answer an invite, and trading only works close together
+        if (PChar->InvitePending.entity.UniqueNo == 0 && PChar->TradePending.entity.UniqueNo == 0 && tick >= adventurer.standStillUntil)
         {
             move(adventurer, PChar, tick);
         }
@@ -1784,7 +1788,7 @@ auto bondWith(const uint32 charId, const uint32 playerId) -> sol::table
     const auto it    = gRoster.find(charId);
     const auto found = it != gRoster.end() && it->second.bonds.contains(playerId);
     const auto bond  = found ? it->second.bonds.at(playerId) : Bond{};
-    return lua.create_table_with("isFriend", bond.isFriend, "met", bond.met, "trust", bond.trust, "lastSeen", bond.lastSeen);
+    return lua.create_table_with("isFriend", bond.isFriend, "met", bond.met, "trust", bond.trust, "lastSeen", bond.lastSeen, "relation", bond.relation, "lastTalk", bond.lastTalk);
 }
 
 void saveBond(const uint32 charId, const uint32 playerId, const sol::table& values)
@@ -1800,19 +1804,112 @@ void saveBond(const uint32 charId, const uint32 playerId, const sol::table& valu
         .met      = values.get_or<uint32>("met", 0),
         .trust    = values.get_or<uint32>("trust", 0),
         .lastSeen = values.get_or<uint32>("lastSeen", 0),
+        .relation = values.get_or<uint8>("relation", 0),
+        .lastTalk = values.get_or<uint32>("lastTalk", 0),
     };
 
     it->second.bonds[playerId] = bond;
-    db::preparedStmt("REPLACE INTO adventurer_bonds(charid, playerid, is_friend, met, trust, last_seen) VALUES(?, ?, ?, ?, ?, ?)",
+    db::preparedStmt("REPLACE INTO adventurer_bonds(charid, playerid, is_friend, met, trust, last_seen, relation, last_talk) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
                      charId,
                      playerId,
                      static_cast<uint8>(bond.isFriend),
                      bond.met,
                      bond.trust,
-                     bond.lastSeen);
+                     bond.lastSeen,
+                     bond.relation,
+                     bond.lastTalk);
 }
 
-// The adventurers a player made friends with: { id, name, level, zone, online }
+// Something worth telling later. playerId is 0 for what it did by itself.
+void remember(const uint32 charId, const uint32 playerId, const std::string& kind, const std::string& detail)
+{
+    if (!gRoster.contains(charId))
+    {
+        return;
+    }
+
+    db::preparedStmt("INSERT INTO adventurer_memories(charid, playerid, kind, detail, happened) VALUES(?, ?, ?, ?, ?)",
+                     charId,
+                     playerId,
+                     kind.substr(0, 16),
+                     detail.substr(0, 200),
+                     earth_time::timestamp());
+
+    // Old things fade
+    db::preparedStmt("DELETE FROM adventurer_memories WHERE charid = ? AND playerid = ? AND id NOT IN "
+                     "(SELECT id FROM (SELECT id FROM adventurer_memories WHERE charid = ? AND playerid = ? ORDER BY id DESC LIMIT 40) AS recent)",
+                     charId,
+                     playerId,
+                     charId,
+                     playerId);
+}
+
+// The newest first: { kind, detail, at }
+auto memories(const uint32 charId, const uint32 playerId, const uint32 count) -> sol::table
+{
+    auto       list = lua.create_table();
+    const auto rset = db::preparedStmt("SELECT kind, detail, happened FROM adventurer_memories WHERE charid = ? AND playerid = ? ORDER BY id DESC LIMIT ?", charId, playerId, count);
+    while (rset && rset->next())
+    {
+        list.add(lua.create_table_with("kind", rset->get<std::string>("kind"), "detail", rset->get<std::string>("detail"), "at", rset->get<uint32>("happened")));
+    }
+
+    return list;
+}
+
+//
+// Chat that tools/adventurer_ai.py answers. The game never waits for it.
+//
+
+void askAi(const uint32 charId, const uint32 playerId, const std::string& kind, const std::string& scene)
+{
+    db::preparedStmt("INSERT INTO adventurer_chat(charid, playerid, kind, scene, asked) VALUES(?, ?, ?, ?, ?)", charId, playerId, kind, scene, earth_time::timestamp());
+}
+
+// Takes the answers that are ready: { charId, playerId, kind, answer }. The answer is empty when there is none.
+auto takeAnswers() -> sol::table
+{
+    auto       list = lua.create_table();
+    const auto rset = db::preparedStmt("SELECT id, charid, playerid, kind, answer FROM adventurer_chat WHERE answered <> 0 ORDER BY id LIMIT 10");
+    while (rset && rset->next())
+    {
+        list.add(lua.create_table_with("charId", rset->get<uint32>("charid"), "playerId", rset->get<uint32>("playerid"), "kind", rset->get<std::string>("kind"), "answer", rset->get<std::string>("answer")));
+        db::preparedStmt("DELETE FROM adventurer_chat WHERE id = ?", rset->get<uint32>("id"));
+    }
+
+    return list;
+}
+
+// Tokens used today and in the last 30 days, when the program was last there, and today by kind of chat
+auto aiUsage() -> sol::table
+{
+    auto       usage = lua.create_table_with("today", 0, "month", 0, "seenAt", 0);
+    const auto spent = db::preparedStmt("SELECT COALESCE(SUM(IF(day = UTC_DATE(), tokens_in + tokens_out, 0)), 0) AS today, COALESCE(SUM(tokens_in + tokens_out), 0) AS month "
+                                        "FROM adventurer_ai_usage WHERE day > UTC_DATE() - INTERVAL 30 DAY");
+    if (spent && spent->next())
+    {
+        usage["today"] = spent->get<uint32>("today");
+        usage["month"] = spent->get<uint32>("month");
+    }
+
+    const auto seen = db::preparedStmt("SELECT seen FROM adventurer_ai_state WHERE id = 1");
+    if (seen && seen->next())
+    {
+        usage["seenAt"] = seen->get<uint32>("seen");
+    }
+
+    auto       kinds = lua.create_table();
+    const auto rows  = db::preparedStmt("SELECT kind, calls, tokens_in, tokens_out, stopped FROM adventurer_ai_usage WHERE day = UTC_DATE() ORDER BY kind");
+    while (rows && rows->next())
+    {
+        kinds.add(lua.create_table_with("kind", rows->get<std::string>("kind"), "calls", rows->get<uint32>("calls"), "read", rows->get<uint32>("tokens_in"), "written", rows->get<uint32>("tokens_out"), "stopped", rows->get<uint32>("stopped")));
+    }
+
+    usage["kinds"] = kinds;
+    return usage;
+}
+
+// The adventurers a player made friends with: { id, name, level, zone, online, sociability, kindness, courage, job }
 auto friendsOf(const uint32 playerId) -> sol::table
 {
     auto list = lua.create_table();
@@ -1832,7 +1929,8 @@ auto friendsOf(const uint32 playerId) -> sol::table
                 level = std::max(adventurer.level, std::min<uint8>(level, PPlayer->GetMLevel() + kFriendGap));
             }
 
-            list.add(lua.create_table_with("id", charId, "name", adventurer.name, "level", level, "zone", adventurer.zoneId, "online", adventurer.online));
+            const auto& personality = adventurer.personality;
+            list.add(lua.create_table_with("id", charId, "name", adventurer.name, "level", level, "zone", adventurer.zoneId, "online", adventurer.online, "sociability", personality.sociability, "kindness", personality.kindness, "courage", personality.courage, "job", personality.favouriteJob));
         }
     }
 
@@ -2048,6 +2146,11 @@ void registerBody()
     body.set_function("bond", &bondWith);
     body.set_function("saveBond", &saveBond);
     body.set_function("friendsOf", &friendsOf);
+    body.set_function("remember", &remember);
+    body.set_function("memories", &memories);
+    body.set_function("askAi", &askAi);
+    body.set_function("takeAnswers", &takeAnswers);
+    body.set_function("aiUsage", &aiUsage);
     body.set_function("call", &call);
     body.set_function("pick", [](const uint32 charId, const uint32 option)
                       {
@@ -2126,6 +2229,7 @@ void init(MapNetworking& networking, const bool populate)
     gPopulate   = populate;
     gRoster.clear();
     gLastPlayerSeen.clear();
+    gNextPlayerTick.clear();
     gCost = {};
 
     const auto rset = db::preparedStmt("SELECT a.*, c.accid, c.charname, c.pos_zone, s.mlvl FROM adventurers AS a INNER JOIN chars AS c ON c.charid = a.charid INNER JOIN char_stats AS s ON s.charid = a.charid");
@@ -2164,6 +2268,8 @@ void init(MapNetworking& networking, const bool populate)
                 .met      = bonds->get<uint32>("met"),
                 .trust    = bonds->get<uint32>("trust"),
                 .lastSeen = bonds->get<uint32>("last_seen"),
+                .relation = bonds->get<uint8>("relation"),
+                .lastTalk = bonds->get<uint32>("last_talk"),
             };
         }
     }
@@ -2409,6 +2515,8 @@ auto remove(const uint32 charId) -> bool
 
     // A trigger on `chars` clears the other character tables
     db::preparedStmt("DELETE FROM adventurer_bonds WHERE charid = ?", charId);
+    db::preparedStmt("DELETE FROM adventurer_memories WHERE charid = ?", charId);
+    db::preparedStmt("DELETE FROM adventurer_chat WHERE charid = ?", charId);
     db::preparedStmt("DELETE FROM adventurers WHERE charid = ?", charId);
     db::preparedStmt("DELETE FROM chars WHERE charid = ?", charId);
     db::preparedStmt("DELETE FROM accounts WHERE id = ?", it->second.accountId);
@@ -2529,6 +2637,37 @@ void onChat(CCharEntity* PChar, const std::string& message, const Hearing hearin
     }
 }
 
+// Somebody may want to write to a player, from wherever they are
+void thinkOfPlayers(CZone* PZone, const timer::time_point tick)
+{
+    const sol::object brain = lua["xi"]["adventurers"]["onPlayerTick"];
+    if (!brain.is<sol::protected_function>())
+    {
+        return;
+    }
+
+    std::vector<CCharEntity*> due;
+    PZone->ForEachChar([&](CCharEntity* PChar)
+                       {
+                           if (!gRoster.contains(PChar->id) && PChar->status == xi::Status::Normal && tick >= gNextPlayerTick[PChar->id])
+                           {
+                               due.push_back(PChar);
+                           }
+                       });
+
+    for (auto* PChar : due)
+    {
+        gNextPlayerTick[PChar->id] = tick + kPlayerInterval;
+        const auto result          = brain.as<sol::protected_function>()(CLuaBaseEntity(PChar));
+        if (!result.valid())
+        {
+            const sol::error err       = result;
+            gNextPlayerTick[PChar->id] = tick + 30s;
+            ShowErrorFmt("Adventurers could not think of {}: {}", PChar->getName(), err.what());
+        }
+    }
+}
+
 void onZoneTick(CZone* PZone, const timer::time_point tick)
 {
     if (gNetworking == nullptr || (gRoster.empty() && !gPopulate))
@@ -2591,6 +2730,11 @@ void onZoneTick(CZone* PZone, const timer::time_point tick)
             loggedIn = true;
             logIn(adventurer, PZone, tick);
         }
+    }
+
+    if (playersIn)
+    {
+        thinkOfPlayers(PZone, tick);
     }
 
     // The world fills up one adventurer at a time

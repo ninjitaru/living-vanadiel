@@ -8,9 +8,12 @@ require('scripts/globals/adventurers/travel')
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
-xi.adventurers.bonds = xi.adventurers.bonds or {}
+xi.adventurers.bonds   = xi.adventurers.bonds or {}
+xi.adventurers.company = xi.adventurers.company or {}
 
+-- company is filled in by a file that needs this one first
 local bonds    = xi.adventurers.bonds
+local company  = xi.adventurers.company
 local crafting = xi.adventurers.crafting
 local gear     = xi.adventurers.gear
 local talk     = xi.adventurers.talk
@@ -89,8 +92,19 @@ bonds.greet = function(adventurer, mind, player)
     if again then
         local level = adventurer:getJobLevel(adventurer:getMainJob())
         talk.speak(mind, string.format('%s! It has been %s. I am level %u now.', player:getName(), sinceThen(apart), level))
-        if bond.isFriend then
+        local rank        = company.rank(bond)
+        local story, when = company.story(adventurer:getID(), player:getID(), 1)
+        local title       = company.unfinished(adventurer:getID(), player:getID())
+        if rank == 'partner' then
+            talk.speak(mind, 'I missed you, you know.')
+        elseif bond.isFriend then
             talk.speak(mind, 'It is good to be back with a friend.')
+        end
+
+        if title then
+            talk.speak(mind, string.format('We never finished "%s". Say "continue" and we pick up where we left off.', title))
+        elseif story then
+            talk.speak(mind, string.format('I still think of %s, %s.', story, when))
         end
     end
 
@@ -172,6 +186,7 @@ bonds.catchUp = function(adventurer, mind)
     local level = levelFor(adventurer, mind)
     if level > adventurer:getMainLvl() then
         adventurer:setLevel(level)
+        company.remember(adventurer, nil, 'level', tostring(level))
     end
 
     raiseSecondJob(adventurer, mind)
@@ -183,6 +198,9 @@ bonds.catchUp = function(adventurer, mind)
     if goal > adventurer:getCharSkillLevel(skill) then
         adventurer:setSkillRank(skill, math.min(9, math.floor(goal / 100)))
         adventurer:setSkillLevel(skill, goal)
+        if not isNew then
+            company.remember(adventurer, nil, 'craft', string.format('%s %u', crafting.names[bonds.favouriteCraft(adventurer)], goal / 10))
+        end
     end
 
     adventurer:capAllSkills()
@@ -192,9 +210,10 @@ end
 
 -- What it would have bought or won by now, a few pieces at a time
 bonds.findGear = function(adventurer, pieces)
+    local found
     for _, slot in ipairs(gear.slots) do
         if pieces <= 0 or adventurer:getFreeSlotsCount() < 5 then
-            return
+            break
         end
 
         for index, upgrade in ipairs(gear.upgradesFor(adventurer, slot)) do
@@ -210,10 +229,15 @@ bonds.findGear = function(adventurer, pieces)
 
                 adventurer:addItem({ id = upgrade.item, silent = true })
                 adventurer:equipItem(upgrade.item, nil, slot)
+                found  = upgrade.item
                 pieces = pieces - 1
                 break
             end
         end
+    end
+
+    if found then
+        company.remember(adventurer, nil, 'found', gear.oneOf(found))
     end
 end
 

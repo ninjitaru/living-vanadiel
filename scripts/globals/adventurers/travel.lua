@@ -867,4 +867,20 @@ travel.go = function(adventurer, zone)
     return true
 end
 
+-- Someone to talk to. Some people are there twice, because scenes have their own hidden copy.
+---@param zone CZone
+---@param name string
+travel.findPerson = function(zone, name)
+    local hidden
+    for _, entity in ipairs(zone:queryEntitiesByName(name)) do
+        if entity:getStatus() == xi.status.NORMAL then
+            return entity
+        end
+
+        hidden = hidden or entity
+    end
+
+    return hidden
+end
+
 return travel

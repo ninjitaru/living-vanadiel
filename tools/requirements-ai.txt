@@ -1,0 +1,3 @@
+# Only for tools/adventurer_ai.py
+anthropic
+mariadb

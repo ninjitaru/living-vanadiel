@@ -100,6 +100,9 @@ enum class Hearing : uint8
 // A player said something. recipient is only used by a tell.
 void onChat(CCharEntity* PChar, const std::string& message, Hearing hearing, const std::string& recipient = {});
 
+// Lets the scripts decide whether somebody writes to the players in this zone
+void thinkOfPlayers(CZone* PZone, timer::time_point tick);
+
 // Runs at the end of every zone tick
 void onZoneTick(CZone* PZone, timer::time_point tick);
 

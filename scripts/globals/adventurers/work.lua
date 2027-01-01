@@ -110,7 +110,7 @@ end
 
 -- Walks up to the NPC. Returns it once it is close enough, or nil and whether there is one.
 local function approach(adventurer, name)
-    local npc = adventurer:getZone():queryEntitiesByName(name)[1]
+    local npc = travel.findPerson(adventurer:getZone(), name)
     if not npc then
         return nil, false
     end
@@ -528,6 +528,9 @@ work.receive = function(adventurer, mind)
     else
         talk.speak(mind, string.format('%s, for me? Thank you!', crafting.listItems(got)))
         bonds.add(mind, 5)
+        if mind.bond then
+            AdventurerBody.remember(adventurer:getID(), mind.bond.player, 'gift', crafting.listItems(got))
+        end
     end
 
     return true
@@ -547,6 +550,7 @@ work.handOver = function(adventurer, mind)
         mind.trading = nil
         AdventurerBody.cancelTrade(id)
         talk.speak(mind, 'Enjoy it!')
+        AdventurerBody.remember(id, trading.player, 'gave', gear.itemName(trading.item))
         return false
     end
 

@@ -3,6 +3,7 @@
 -----------------------------------
 require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
+require('scripts/globals/adventurers/guide')
 require('scripts/globals/adventurers/travel')
 require('scripts/globals/adventurers/words')
 -----------------------------------
@@ -13,12 +14,17 @@ xi.adventurers.bonds = xi.adventurers.bonds or {}
 xi.adventurers.work  = xi.adventurers.work or {}
 xi.adventurers.chains = xi.adventurers.chains or {}
 xi.adventurers.helping = xi.adventurers.helping or {}
+xi.adventurers.company = xi.adventurers.company or {}
+xi.adventurers.ai = xi.adventurers.ai or {}
 
--- bonds, chains, helping and work are filled in by files that need this one first
+-- ai, bonds, chains, company, helping and work are filled in by files that need this one first
+local ai       = xi.adventurers.ai
 local bonds    = xi.adventurers.bonds
 local chains   = xi.adventurers.chains
+local company  = xi.adventurers.company
 local crafting = xi.adventurers.crafting
 local gear     = xi.adventurers.gear
+local guide    = xi.adventurers.guide
 local helping  = xi.adventurers.helping
 local talk     = xi.adventurers.talk
 local travel   = xi.adventurers.travel
@@ -42,13 +48,13 @@ local function speakLine(adventurer, line)
     end
 end
 
--- Long answers come out a line at a time. tell is a player id for a private answer.
-talk.speak = function(mind, text, tell)
-    mind.lines  = mind.lines or {}
-    local line = ''
+-- Into lines that fit
+talk.split = function(text)
+    local lines = {}
+    local line  = ''
     for word in string.gmatch(text, '%S+') do
         if #line + #word + 1 > lineLength then
-            table.insert(mind.lines, { text = line, tell = tell })
+            table.insert(lines, line)
             line = word
         elseif line == '' then
             line = word
@@ -58,6 +64,16 @@ talk.speak = function(mind, text, tell)
     end
 
     if line ~= '' then
+        table.insert(lines, line)
+    end
+
+    return lines
+end
+
+-- Long answers come out a line at a time. tell is a player id for a private answer.
+talk.speak = function(mind, text, tell)
+    mind.lines = mind.lines or {}
+    for _, line in ipairs(talk.split(text)) do
         table.insert(mind.lines, { text = line, tell = tell })
     end
 end
@@ -386,11 +402,12 @@ talk.suggest = function(adventurer, mind, player)
         mind.trading or
         (mind.lines and #mind.lines > 0)
     then
-        return
+        return nil
     end
 
     mind.nextTip = mind.now + tipEvery
     notes.told   = notes.told or {}
+    notes.tips   = (notes.tips or 0) + 1
 
     -- Something to give away
     local gift = gear.findGift(adventurer, player, notes.told)
@@ -398,7 +415,7 @@ talk.suggest = function(adventurer, mind, player)
         notes.told[gift] = true
         talk.speak(mind, string.format('I do not need my %s any more, and it is better than what you have on. Want it? Say "yes".', gear.itemName(gift)))
         offer(mind, player, { kind = 'gift', item = gift })
-        return
+        return true
     end
 
     -- Something it wears itself that would suit the player too
@@ -415,7 +432,7 @@ talk.suggest = function(adventurer, mind, player)
             if #ways > 0 then
                 notes.told[itemId] = true
                 talk.adviseItem(mind, player, itemId, ways, string.format('My %s would suit you too.', gear.itemName(itemId)))
-                return
+                return true
             end
         end
     end
@@ -426,9 +443,11 @@ talk.suggest = function(adventurer, mind, player)
         if way and not notes.told[wish.item] then
             notes.told[wish.item] = true
             talk.adviseItem(mind, player, wish.item, { way }, string.format('I know something that would be a big step up for you: %s.', gear.itemName(wish.item)))
-            return
+            return true
         end
     end
+
+    return false
 end
 
 -----------------------------------
@@ -457,7 +476,7 @@ local askFriend   = { 'friend', 'friends' }
 local askUnfriend = { 'unfriend', 'not my friend', 'remove friend' }
 local askWho      = { 'who', 'where', 'list', 'show' }
 local askJoin     = { 'join me', 'join us', 'join my party', 'party up', 'come with me', 'team up', 'come here', 'come to me', 'come join', 'come', 'join' }
-local askYou      = { 'your level', 'who are you', 'what are you doing', 'how are you', 'your job' }
+local askYou      = { 'your level', 'who are you', 'what are you doing', 'your job' }
 
 local accept =
 {
@@ -483,6 +502,10 @@ local accept =
 
     ['quest'] = function(adventurer, mind, player, details, tell)
         helping.start(mind, player, details.way, tell)
+    end,
+
+    ['story'] = function(adventurer, mind, player, details, tell)
+        helping.tellStory(mind, player, details.entry, true, tell)
     end,
 
     ['help'] = function(adventurer, mind, player, details, tell)
@@ -593,6 +616,13 @@ local function answerName(adventurer, mind, player, text, tell)
         end
     end
 
+    -- The story, and the quests that matter most
+    local entry = guide.find(player, text)
+    if entry then
+        helping.tellStory(mind, player, entry, says(text, askTogether), tell)
+        return true
+    end
+
     -- Without the word quest it has to be the very name of one
     local isQuest = says(text, askQuest)
     if isQuest or says(text, askTogether) then
@@ -671,8 +701,80 @@ local topics =
     },
 }
 
--- Someone said something and this adventurer is the one to answer
-xi.adventurers.onHear = function(adventurer, mind, player, text, byTell)
+local function describeSelf(adventurer, mind)
+    return
+    {
+        id          = adventurer:getID(),
+        name        = adventurer:getName(),
+        level       = adventurer:getJobLevel(adventurer:getMainJob()),
+        job         = adventurer:getMainJob(),
+        zone        = adventurer:getZoneID(),
+        sociability = mind.sociability,
+        kindness    = mind.kindness,
+        courage     = mind.courage,
+    }
+end
+
+-- About the two of them: feelings, memories, and what they left unfinished. Returns whether it was.
+local function answerHeart(adventurer, mind, player, text, tell)
+    local title = company.resume(adventurer:getID(), player:getID(), text)
+    local found = title and gear.findQuest(title)
+    if found then
+        talk.speak(mind, string.format('We were in the middle of "%s".', title), tell)
+        helping.start(mind, player, wayOfQuest(found.quest), tell)
+        return true
+    end
+
+    local entry = title and guide.findTitle(title)
+    if entry then
+        talk.speak(mind, string.format('We were in the middle of "%s".', title), tell)
+        helping.tellStory(mind, player, entry, true, tell)
+        return true
+    end
+
+    local answer = company.feelings(describeSelf(adventurer, mind), player:getID(), mind.bond, text)
+    if answer then
+        talk.speak(mind, answer, tell)
+    end
+
+    return answer ~= nil
+end
+
+-- Things that go before everything else: stop, go on, yes, no, and what it knows by name. Returns whether it answered.
+local function answerFirst(adventurer, mind, player, text, tell, offered)
+    local notes = mind.notes
+    if says(text, stop) then
+        notes.offer    = nil
+        notes.plan     = nil
+        notes.quest    = nil
+        notes.together = nil
+        work.dropOrder(adventurer, mind)
+        talk.speak(mind, 'All right, forget it.', tell)
+    elseif notes.quest and says(text, sayDone) then
+        helping.skip(mind, tell)
+    elseif says(text, askChain) then
+        chains.explain(adventurer, mind, player, tell)
+    elseif
+        (not offered and answerHeart(adventurer, mind, player, text, tell)) or
+        answerName(adventurer, mind, player, text, tell)
+    then
+        return true
+    elseif offered and says(text, no) then
+        notes.offer = nil
+        talk.speak(mind, 'No problem.', tell)
+    elseif offered and says(text, yes) then
+        notes.offer = nil
+        accept[offered.kind](adventurer, mind, player, offered, tell)
+    else
+        return false
+    end
+
+    return true
+end
+
+-- Someone said something and this adventurer is the one to answer. isSorted: the AI put it into these words, so do not ask it
+-- again.
+xi.adventurers.onHear = function(adventurer, mind, player, text, byTell, isSorted)
     local notes   = mind.notes
     local tell    = byTell and player:getID() or nil
     local offered = notes.offer
@@ -690,29 +792,7 @@ xi.adventurers.onHear = function(adventurer, mind, player, text, byTell)
         offered = nil
     end
 
-    if says(text, stop) then
-        notes.offer    = nil
-        notes.plan     = nil
-        notes.quest    = nil
-        notes.together = nil
-        work.dropOrder(adventurer, mind)
-        talk.speak(mind, 'All right, forget it.', tell)
-        return
-    elseif notes.quest and says(text, sayDone) then
-        helping.skip(mind, tell)
-        return
-    elseif says(text, askChain) then
-        chains.explain(adventurer, mind, player, tell)
-        return
-    elseif answerName(adventurer, mind, player, text, tell) then
-        return
-    elseif offered and says(text, no) then
-        notes.offer = nil
-        talk.speak(mind, 'No problem.', tell)
-        return
-    elseif offered and says(text, yes) then
-        notes.offer = nil
-        accept[offered.kind](adventurer, mind, player, offered, tell)
+    if answerFirst(adventurer, mind, player, text, tell, offered) then
         return
     end
 
@@ -737,25 +817,47 @@ xi.adventurers.onHear = function(adventurer, mind, player, text, byTell)
         return
     end
 
-    -- Only an AI could answer this. The count shows what one would cost, see design.md.
-    if byTell or mind.inParty then
-        SetServerVariable(talk.unknownCount, GetServerVariable(talk.unknownCount) + 1)
+    local who    = describeSelf(adventurer, mind)
+    local answer = company.smallTalk(who, player:getID(), mind.bond, text)
+    if answer then
+        talk.speak(mind, answer, tell)
+        return
     end
 
-    if byTell then
+    -- Only an AI could answer this. The count shows how often that is.
+    if not byTell and (not mind.inParty or ai.isNoise(text)) then
+        return
+    end
+
+    SetServerVariable(talk.unknownCount, GetServerVariable(talk.unknownCount) + 1)
+    if (isSorted or not ai.ask(who, player, mind.bond, text, tell)) and byTell then
         talk.speak(mind, 'I did not get that. Ask me about gear, quests, crafting, skillchains or the way to a place.', tell)
     end
 end
 
 -- A tell to one that is not around. Friends come when they are called.
-xi.adventurers.onHearFar = function(charId, player, text)
+xi.adventurers.onHearFar = function(charId, player, text, isSorted)
     local bond = AdventurerBody.bond(charId, player:getID())
-    if not bond.isFriend or not says(text, askJoin) then
+    if not bond.isFriend then
         return
     end
 
-    local refusal = talk.join(charId, player)
-    player:printToPlayer(refusal or 'On my way!', xi.msg.channel.SYSTEM_3)
+    if says(text, askJoin) then
+        local refusal = talk.join(charId, player)
+        player:printToPlayer(refusal or 'On my way!', xi.msg.channel.SYSTEM_3)
+        return
+    end
+
+    for _, friend in ipairs(AdventurerBody.friendsOf(player:getID())) do
+        if friend.id == charId then
+            local answer = company.feelings(friend, player:getID(), bond, text) or company.smallTalk(friend, player:getID(), bond, text)
+            if answer then
+                company.write(friend.name, player, answer)
+            elseif isSorted or not ai.ask(friend, player, bond, text, player:getID()) then
+                company.write(friend.name, player, 'That is easier to show than to write. Say "come" and I will be there.')
+            end
+        end
+    end
 end
 
 return talk

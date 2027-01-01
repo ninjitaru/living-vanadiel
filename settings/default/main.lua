@@ -352,6 +352,14 @@ xi.settings.main =
     ADVENTURER_COUNT        = 150,  -- How many live in the world. More are created up to this number, none are removed.
     ADVENTURERS_PER_ZONE    = 12,   -- The most in one zone at a time. Those in your party do not count.
     ADVENTURER_LOGOUT_DELAY = 180,  -- Seconds adventurers stay in a zone after its last player leaves.
+    ADVENTURER_FIRST_WORDS  = 20,   -- Minutes between two friends who write to you by themselves. 0 = they never do.
+
+    -- What the written lines do not cover can go to an AI model, when tools/adventurer_ai.py runs next to the server. Tokens cost
+    -- money, so it stops at these limits and they use their written lines again. 0 = no AI. Use !aibudget to see where they went.
+    ADVENTURER_AI_MODEL          = 'claude-haiku-5-5',
+    ADVENTURER_AI_DAILY_TOKENS   = 50000,
+    ADVENTURER_AI_MONTHLY_TOKENS = 1000000, -- In any 30 days
+    ADVENTURER_AI_REPLY_TOKENS   = 200,     -- The most for one answer
 
     -- DEBUG
     GENERATE_CORE_DUMP = false, -- true/false. Generate core dumps/minidumps on crash.

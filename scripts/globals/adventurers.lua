@@ -4,8 +4,11 @@
 -- See docs/living-adventurers/design.md
 -----------------------------------
 require('scripts/globals/adventurers/abilities')
+require('scripts/globals/adventurers/ai')
+require('scripts/globals/adventurers/arena')
 require('scripts/globals/adventurers/bonds')
 require('scripts/globals/adventurers/chains')
+require('scripts/globals/adventurers/company')
 require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
 require('scripts/globals/adventurers/helping')
@@ -21,8 +24,11 @@ xi = xi or {}
 xi.adventurers = xi.adventurers or {}
 
 local abilities = xi.adventurers.abilities
+local ai        = xi.adventurers.ai
+local arena     = xi.adventurers.arena
 local bonds     = xi.adventurers.bonds
 local chains    = xi.adventurers.chains
+local company   = xi.adventurers.company
 local crafting  = xi.adventurers.crafting
 local gear      = xi.adventurers.gear
 local helping   = xi.adventurers.helping
@@ -818,6 +824,10 @@ local function supportParty(adventurer, mind, target, battle)
 end
 
 local function attackWithMagic(adventurer, mind, target, battle)
+    if arena.stopsMagic(target) then
+        return
+    end
+
     local aspir = magic.chooseAspir(adventurer, target)
     if aspir and mind.now >= (mind.nextCast or 0) then
         castOn(adventurer, mind, target, aspir)
@@ -862,6 +872,13 @@ local function staysBack(adventurer, companion)
 end
 
 local function fight(adventurer, mind, companion, target)
+    local other = companion and arena.choose(adventurer, mind, companion, target) or target
+    if other:getID() ~= target:getID() and adventurer:isEngaged() then
+        AdventurerBody.attack(adventurer:getID(), other)
+        return
+    end
+
+    target = other
     local battle = tactics.watch(adventurer, target, mind.now)
     chains.decide(adventurer, mind, companion, target, battle)
     if staysBack(adventurer, companion) then
@@ -887,7 +904,7 @@ local function fight(adventurer, mind, companion, target)
         return
     end
 
-    local spell = chooseBurst(adventurer, mind, target, battle)
+    local spell = not arena.stopsMagic(target) and chooseBurst(adventurer, mind, target, battle) or nil
     if cureSomeone(adventurer, mind, companion, battle) then
         return
     end
@@ -907,7 +924,7 @@ local function fight(adventurer, mind, companion, target)
         return
     end
 
-    local skill = adventurer:isEngaged() and chains.choose(adventurer, mind, companion, target, battle)
+    local skill = adventurer:isEngaged() and not arena.stopsWeapons(target) and chains.choose(adventurer, mind, companion, target, battle)
     if skill then
         battle.decidedAt = nil
         AdventurerBody.weaponSkill(adventurer:getID(), target, skill)
@@ -1035,6 +1052,10 @@ local function sayGoodbye(adventurer, mind)
 
     talk.speakNext(adventurer, mind)
     bonds.save(adventurer, mind)
+    if mind.bond and mind.notes.quest then
+        AdventurerBody.remember(adventurer:getID(), mind.bond.player, 'open', mind.notes.quest.way.title)
+    end
+
     AdventurerBody.leaveParty(adventurer:getID())
     mind.notes.greeted  = false
     mind.nextErrand     = 0
@@ -1090,10 +1111,12 @@ local function leadToPrey(adventurer, mind, companion)
 
     if plan.mine and gear.spare(adventurer, plan.item) >= plan.count then
         mind.notes.plan = nil
-        helping.thank(mind, plan)
+        helping.thank(adventurer, mind, companion, plan)
         return false
     elseif not plan.mine and companion:getItemCount(plan.item) >= plan.count then
         mind.notes.plan = nil
+        bonds.add(mind, 5)
+        company.remember(adventurer, companion, 'hunt', gear.itemName(plan.item))
         talk.speak(mind, string.format('There it is, your %s! That was worth it.', gear.itemName(plan.item)))
         return false
     end
@@ -1201,14 +1224,63 @@ local function protectParty(adventurer, mind)
     return shield ~= nil
 end
 
+-- A battlefield is a fight of its own, behind a door. Whoever is in the party when the player signs up for it may go in, but
+-- has to be let in. Returns whether it waits at the door.
+local function followInside(adventurer, mind, companion)
+    local field = companion:getBattlefield()
+    if not field then
+        if adventurer:getBattlefield() then
+            adventurer:leaveBattlefield(1)
+        end
+
+        mind.leftOutside = nil
+        return false
+    elseif adventurer:getBattlefield() then
+        -- Everyone starts at the same place, but the player gets there a moment later
+        if
+            adventurer:checkDistance(companion) > settings.joinFightWithin and
+            not companion:isInEvent()
+        then
+            adventurer:setPos(companion:getXPos(), companion:getYPos(), companion:getZPos(), companion:getRotPos())
+        end
+
+        return false
+    elseif companion:isInEvent() then
+        return true
+    end
+
+    if
+        adventurer:hasStatusEffect(xi.effect.BATTLEFIELD) and
+        not mind.leftOutside
+    then
+        standUp(adventurer)
+        adventurer:enterBattlefield()
+        if adventurer:getBattlefield() then
+            adventurer:setPos(companion:getXPos(), companion:getYPos(), companion:getZPos(), companion:getRotPos())
+            return true
+        end
+    end
+
+    if not mind.leftOutside then
+        mind.leftOutside = true
+        talk.speak(mind, 'They do not let me in with you. Good luck! I will wait here.')
+    end
+
+    return true
+end
+
 local function travelTogether(adventurer, mind, companion)
     AdventurerBody.setErrand(adventurer:getID(), 'party')
+    if followInside(adventurer, mind, companion) then
+        return
+    end
+
     if mind.travels then
         AdventurerBody.travelToZone(adventurer:getID(), 0)
     end
 
     local isBack = staysBack(adventurer, companion)
-    local target = not adventurer:isEngaged() and partyTarget(adventurer, companion) or nil
+    local target = not adventurer:isEngaged() and arena.choose(adventurer, mind, companion, partyTarget(adventurer, companion)) or nil
     if not target or not isBack then
         mind.standsBack = nil
         AdventurerBody.follow(adventurer:getID(), companion:getID(), settings.followDistance)
@@ -1223,6 +1295,7 @@ local function travelTogether(adventurer, mind, companion)
     end
 
     if not target then
+        arena.lookAround(adventurer, mind)
         catchUp(adventurer, mind, companion)
     end
 
@@ -1265,7 +1338,10 @@ local function travelTogether(adventurer, mind, companion)
 
     if not companion:isEngaged() then
         checkGear(adventurer, mind)
-        if not helping.askForHelp(adventurer, mind, companion) then
+        if
+            not helping.askForHelp(adventurer, mind, companion) and
+            not helping.suggestStory(mind, companion)
+        then
             talk.suggest(adventurer, mind, companion)
         end
     end
@@ -1353,6 +1429,10 @@ local function learnFromDeath(adventurer, mind)
     mind.skipPrey = mind.prey
     mind.chasing  = nil
     mind.nextStep = 0
+    if mind.hasGroup and mind.bond then
+        AdventurerBody.remember(adventurer:getID(), mind.bond.player, 'fell', travel.zoneName(mind.zone))
+    end
+
     local isBad   = mind.losses % 3 == 0 or adventurer:hasStatusEffect(xi.effect.GESTATION)
     if isBad and mind.errand == 'hunt' and not mind.inParty then
         goElsewhere(adventurer, mind)
@@ -1447,6 +1527,7 @@ local function seekGear(adventurer, mind)
         mind.nextGearCheck = 0
         checkGear(adventurer, mind)
         endWish(mind, wish.item, false)
+        company.remember(adventurer, nil, 'found', gear.oneOf(wish.item))
         return true
     end
 
@@ -1558,6 +1639,16 @@ local function runErrand(adventurer, mind)
     AdventurerBody.roam(adventurer:getID(), true)
 end
 
+-- A new level is something to tell a friend
+local function noteLevel(adventurer, mind)
+    local level = adventurer:getJobLevel(mind.favouriteJob)
+    if level > (mind.bestLevel or level) then
+        company.remember(adventurer, nil, 'level', tostring(level))
+    end
+
+    mind.bestLevel = level
+end
+
 -----------------------------------
 -- Called by the server
 -----------------------------------
@@ -1601,6 +1692,8 @@ xi.adventurers.onThink = function(adventurer, mind, companion)
         crafting.learnRanks(adventurer)
     end
 
+    noteLevel(adventurer, mind)
+    ai.tick()
     syncLevel(adventurer, mind, companion)
     prepare(adventurer, mind)
     talk.speakNext(adventurer, mind)

@@ -1,10 +1,13 @@
 -----------------------------------
 -- Doing a quest together. They help a player with one, step by step, and ask for help with their own.
--- Only quests from quest_steps.lua, because those tell whom to see and what to hand over.
+-- The steps of quests for gear come from quest_steps.lua, and those of the story and other big quests from guide.lua.
 -----------------------------------
 require('scripts/globals/adventurers/bonds')
+require('scripts/globals/adventurers/company')
 require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
+require('scripts/globals/adventurers/guide')
+require('scripts/globals/adventurers/story')
 require('scripts/globals/adventurers/talk')
 require('scripts/globals/adventurers/travel')
 require('scripts/globals/adventurers/work')
@@ -16,9 +19,12 @@ xi.adventurers = xi.adventurers or {}
 xi.adventurers.helping = xi.adventurers.helping or {}
 
 local bonds    = xi.adventurers.bonds
+local company  = xi.adventurers.company
 local crafting = xi.adventurers.crafting
 local gear     = xi.adventurers.gear
+local guide    = xi.adventurers.guide
 local helping  = xi.adventurers.helping
+local story    = xi.adventurers.story
 local talk     = xi.adventurers.talk
 local travel   = xi.adventurers.travel
 local work     = xi.adventurers.work
@@ -28,6 +34,9 @@ local waitFor     = 20   -- Yalms the player may fall behind
 local remindEvery = 45   -- Seconds before it says again what to do
 local firstPlea   = 300  -- Seconds together before it asks for help
 local helpEvery   = 1800 -- Seconds before it asks for help again
+local planEvery   = 120  -- Seconds before it thinks a big quest over, if nothing happens
+local tipEvery    = 90   -- Seconds between ideas it brings up itself
+local otherTips   = 2    -- How many of them are about gear before it talks of missions
 
 -----------------------------------
 -- Which quest
@@ -219,15 +228,23 @@ local function findStage(player, way, steps, stage)
     return stage
 end
 
-local function finish(mind, way)
+local function finish(adventurer, mind, player, way)
     mind.notes.quest = nil
     bonds.add(mind, 10)
+    company.remember(adventurer, player, 'quest', way.title)
     talk.speak(mind, string.format('We did it! "%s" is done. Well played.', way.title))
 end
 
 -- The player says this step is done. They know better.
 helping.skip = function(mind, tell)
     local quest = mind.notes.quest
+    if quest.goal then
+        quest.mark = nil
+        quest.said = nil
+        talk.speak(mind, 'Let me see what comes next.', tell)
+        return
+    end
+
     local steps = stepsOf(quest.way.log, quest.way.quest).together
     if quest.stage < #steps then
         quest.stage    = quest.stage + 1
@@ -239,17 +256,233 @@ helping.skip = function(mind, tell)
     end
 end
 
+-----------------------------------
+-- The big ones
+-----------------------------------
+
+-- The steps that are left, or nil and what is missing. isWhole: it knows the way to the very end.
+local function lookAhead(player, goal)
+    local steps, far, state = story.plan(player, goal)
+    if steps or #far > 0 then
+        return steps or far, nil, state, steps ~= nil
+    end
+
+    local needs, pretend = story.needs(player, goal)
+    if needs then
+        steps, far = story.plan(player, goal, pretend)
+        return nil, needs, nil, steps ~= nil
+    end
+
+    return nil, nil, nil, false
+end
+
+-- Tells about a mission or a big quest: what it takes and what comes first. Then it offers to do it together.
+helping.tellStory = function(mind, player, entry, wantsHelp, tell)
+    if story.isDone(player, entry.goal) then
+        talk.speak(mind, string.format('You did "%s" already.', entry.title), tell)
+        return
+    end
+
+    local steps, needs, _, isWhole = lookAhead(player, entry.goal)
+    if not steps then
+        local text, first = guide.describeNeeds(player, needs or {}, entry.goal)
+        talk.speak(mind, string.format('"%s"? %s', entry.title, text), tell)
+        if
+            first and
+            (gear.questTitle(first.goal.log, first.goal.quest) == nil or first.goal.mission)
+        then
+            talk.speak(mind, string.format('Shall we start with "%s"? Say "yes".', first.title), tell)
+            talk.offer(mind, player, { kind = 'story', entry = first })
+        end
+
+        return
+    end
+
+    local way = { title = entry.title, goal = entry.goal }
+    if wantsHelp then
+        helping.startStory(mind, player, way, tell)
+        return
+    end
+
+    local first = steps[1]
+    local where = first.zone and string.format(' in %s', travel.zoneName(first.zone)) or ''
+    talk.speak(mind, string.format('"%s"? %s, %u %s to go. It goes on%s.', entry.title, isWhole and 'I know the whole way' or 'I know how it goes on, but not all of it', #steps, #steps == 1 and 'step' or 'steps', where), tell)
+    talk.speak(mind, 'Shall we do it together? Say "yes".', tell)
+    talk.offer(mind, player, { kind = 'story', entry = entry })
+end
+
+helping.startStory = function(mind, player, way, tell)
+    mind.notes.plan  = nil
+    mind.notes.quest = { way = way, goal = way.goal, player = player:getID() }
+    talk.stayTogether(mind, player)
+    talk.speak(mind, string.format('Let us do "%s"!', way.title), tell)
+end
+
+-- Brings up the mission the player is on, or the next one. Once for each, and not before other things it has to say. Returns
+-- whether it did.
+helping.suggestStory = function(mind, player)
+    local notes = mind.notes
+    if
+        mind.now < (mind.nextTip or 0) or
+        (notes.tips or 0) < otherTips or
+        notes.plan or
+        notes.quest or
+        notes.offer or
+        mind.trading or
+        (mind.lines and #mind.lines > 0)
+    then
+        return false
+    end
+
+    local entry = guide.next(player)
+    notes.told  = notes.told or {}
+    if not entry or notes.told[entry.title] then
+        return false
+    end
+
+    notes.told[entry.title] = true
+    local steps             = story.plan(player, entry.goal)
+    if not steps then
+        return false
+    end
+
+    mind.nextTip    = mind.now + tipEvery
+    local isStarted = player:getCurrentMission(entry.goal.log) == entry.goal.mission
+    talk.speak(mind, string.format(isStarted and 'How is it going with "%s"? I know what comes next.' or 'You could do "%s" next. I know how it goes.', entry.title))
+    talk.speak(mind, 'Shall we do it together? Say "yes".')
+    talk.offer(mind, player, { kind = 'story', entry = entry })
+    return true
+end
+
+-- Whether it has to think again: something changed, or it is a while ago
+local function isOld(mind, player, quest)
+    return not quest.mark or mind.now >= quest.planAgain or quest.mark ~= story.mark(player, quest.state)
+end
+
+-- Goes to a place ahead of the player, but not out of sight. Returns whether it leads.
+local function goAhead(adventurer, player, x, y, z)
+    local toPlace  = adventurer:checkDistance(x, y or adventurer:getYPos(), z)
+    local toPlayer = adventurer:checkDistance(player)
+    if toPlace > atNpc and toPlayer <= waitFor then
+        AdventurerBody.travel(adventurer:getID(), x, y or adventurer:getYPos(), z)
+        return true
+    end
+
+    return toPlace <= atNpc and toPlayer <= waitFor * 2
+end
+
+-- The closest thing or monster of that name
+local function closest(adventurer, step)
+    local best
+    local bestAway = math.huge
+    for _, entity in ipairs(adventurer:getZone():queryEntitiesByName(step.who)) do
+        local away   = step.at and entity:checkDistance(step.at[1], step.at[2], step.at[3]) or adventurer:checkDistance(entity)
+        local isGood = step.id_ == nil or step.id_ == 0 or entity:getID() == step.id_
+
+        -- Scenes have their own hidden copy of some people
+        away = entity:getStatus() == xi.status.NORMAL and away or away + 10000
+        if
+            isGood and
+            away < bestAway and
+            (step.kind ~= 'kill' or entity:isMob() and entity:isAlive())
+        then
+            best     = entity
+            bestAway = away
+        end
+    end
+
+    return best
+end
+
+-- Where somebody has to be for this step, and the way in there if only one is right
+local function aimOf(player, step)
+    if step.kind ~= 'enter' then
+        return step.zone
+    end
+
+    -- For a scene on arrival they have to come from the right side
+    local door = step.place and guide.findEntrance(step) or nil
+    local from = door and door.zone or step.from
+    return from and player:getZoneID() ~= from and from or step.zone, door
+end
+
+local function leadStory(adventurer, mind, player, quest)
+    if story.isDone(player, quest.goal) then
+        finish(adventurer, mind, player, quest.way)
+        return false
+    elseif player:getBattlefield() or player:getInstance() then
+        return false
+    end
+
+    if isOld(mind, player, quest) then
+        local steps, needs, state = lookAhead(player, quest.goal)
+        if not steps then
+            mind.notes.quest = nil
+            AdventurerBody.remember(adventurer:getID(), player:getID(), 'open', quest.way.title)
+            talk.speak(mind, needs and guide.describeNeeds(player, needs, quest.goal) or 'I do not know how this goes on from here. You will have to look around.')
+            return false
+        end
+
+        quest.steps     = steps
+        quest.state     = state
+        quest.mark      = story.mark(player, state)
+        quest.planAgain = mind.now + planEvery
+    end
+
+    local itemId, count = guide.missingItem(player, quest.steps)
+    if itemId then
+        return gather(adventurer, mind, player, quest, itemId, count)
+    end
+
+    local step      = quest.steps[1]
+    local here      = player:getZoneID()
+    local aim, door = aimOf(player, step)
+    if door and here == door.zone then
+        remind(mind, quest, guide.describeStep(step))
+        return goAhead(adventurer, player, door[1], door[2], door[3])
+    elseif aim and here ~= aim then
+        if quest.heading ~= aim then
+            quest.heading = aim
+            talk.stayTogether(mind, player, aim)
+            talk.giveDirections(mind, player, aim)
+        end
+
+        return false
+    end
+
+    quest.heading = nil
+    remind(mind, quest, guide.describeStep(step))
+    if step.kind == 'walk' then
+        local spot = guide.findSpot(step.zone, step.area)
+        return spot ~= nil and goAhead(adventurer, player, spot[1], spot[2], spot[3])
+    end
+
+    local target = step.zone and step.who and step.kind ~= 'deed' and closest(adventurer, step)
+    if not target then
+        return false
+    end
+
+    local leads = goAhead(adventurer, player, target:getXPos(), target:getYPos(), target:getZPos())
+    if leads and step.kind == 'kill' and adventurer:checkDistance(target) <= 15 then
+        AdventurerBody.attack(adventurer:getID(), target)
+    end
+
+    return leads
+end
+
 -- Leads a player through a quest. Returns whether it goes ahead by itself.
 helping.lead = function(adventurer, mind, player)
     local quest = mind.notes.quest
     if not quest or quest.player ~= player:getID() or player:isInEvent() then
         return false
+    elseif quest.goal then
+        return leadStory(adventurer, mind, player, quest)
     end
 
     local way   = quest.way
     local steps = stepsOf(way.log, way.quest)
     if player:hasCompletedQuest(way.log, way.quest) then
-        finish(mind, way)
+        finish(adventurer, mind, player, way)
         return false
     end
 
@@ -262,8 +495,8 @@ helping.lead = function(adventurer, mind, player)
 
     local stop = steps.visit[steps.together[quest.stage].visit]
     if player:getZoneID() ~= stop[1] then
-        if quest.goal ~= stop[1] then
-            quest.goal = stop[1]
+        if quest.heading ~= stop[1] then
+            quest.heading = stop[1]
             talk.stayTogether(mind, player, stop[1])
             talk.giveDirections(mind, player, stop[1])
         end
@@ -271,8 +504,8 @@ helping.lead = function(adventurer, mind, player)
         return false
     end
 
-    quest.goal = nil
-    local npc  = adventurer:getZone():queryEntitiesByName(stop[2])[1]
+    quest.heading = nil
+    local npc     = travel.findPerson(adventurer:getZone(), stop[2])
     if not npc then
         return false
     end
@@ -352,8 +585,9 @@ helping.accept = function(mind, player, details, tell)
 end
 
 -- It has everything for its own quest
-helping.thank = function(mind, plan)
+helping.thank = function(adventurer, mind, player, plan)
     bonds.add(mind, 15)
+    company.remember(adventurer, player, 'helped', plan.title)
     talk.speak(mind, string.format('That is all I need for "%s". I will not forget this!', plan.title))
 end
 
