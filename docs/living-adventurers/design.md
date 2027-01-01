@@ -18,7 +18,7 @@ Statements marked "to check" have not been confirmed.
 | What an adventurer is | A real character with a pretend connection |
 | Quests | Real quest progress and rewards, with cutscenes skipped |
 | Away from the player | Logged out, then caught up when you meet again |
-| AI chat | Optional, added last, and never in control of the game |
+| AI chat | Optional, with a fixed budget, and never in control of the game |
 
 ## The main idea
 
@@ -171,6 +171,9 @@ one in your party, then the closest within 20 yalms.
 | "can you make me an ash lumber?" | Make it, or find someone who can |
 | "teach me cooking" | Say what to make next |
 | "be my friend", "where are my friends?" | Remember you, or list them |
+| "what is my next mission?", "mission 2-3", "how do I unlock paladin?" | Say what it takes, and offer to do it with you |
+| "do you remember when we met?", "what are we?" | Tell what really happened between you |
+| "where were we?" | Go on with what you two left unfinished |
 | "join me" | Join your party |
 | "yes", "no", "stop" | Answer an offer, or end a plan |
 
@@ -202,6 +205,34 @@ you lack.
 | It loses a fight | Leaves that monster alone and picks easier ones for 15 minutes. After three losses it tries another zone |
 
 All of this is fixed rules. It uses no AI model and no tokens.
+
+**Battlefields.** When you sign up at the entrance, those in your party who are there come in with you, under the same level
+limit. They fight, and leave with you. If the battlefield is full, they say so and wait outside.
+
+- **Shields.** They save weapon skills or magic while a boss is immune to them. If nothing works, they tell you what has to
+  fall first, and attack that (`arena.lua`).
+- **When you are down,** they fight on.
+- **Between rounds,** they tell you what to touch to go on.
+
+## Getting closer
+
+`company.lua` and `bonds.lua` keep what there is between you and each of them.
+
+| You are | From |
+|---|---|
+| Strangers, then acquaintances | Meeting |
+| Companions | 15 trust |
+| Friends, good friends, close friends | Being friends, then 60 and 150 trust |
+| Partners | Close friends, when you ask and they agree |
+
+- **Trust grows** by time in a party, quests, fights won, help, gifts and kind words. The same kind word only counts now
+  and then.
+- **They remember 40 things** about each player, the newest first: fights, quests, levels, gifts, and what you left
+  unfinished. They only ever bring up what really happened.
+- **Friends write first.** They welcome you after a long time, tell you real news such as a new level, and suggest to go on
+  with what you left unfinished. The closer, the more often: every 6 hours for a friend, every half hour for a partner. All of
+  them together write at most once every 20 minutes (`ADVENTURER_FIRST_WORDS`, 0 turns it off).
+- **Partners** stay sweet and innocent. You can go back to being friends.
 
 ## Who lives there
 
@@ -240,6 +271,19 @@ while you are together (`syncLevel` in `adventurers.lua`). Everybody gets full E
 goes to its real level, which it has again when you part. Friends stay at most 3 levels ahead.
 
 This is not the Level Sync of the game, which needs level 10 and takes away buffs and TP.
+
+## More to find
+
+This fork is for one person, so it is more generous than the original game:
+
+| Setting | Here | Original |
+|---|---|---|
+| Chance of a drop (`DROP_RATE_MULTIPLIER`) | 3 times | 1 |
+| Lowest chance of a drop (`DROP_RATE_MINIMUM`) | 10% | none |
+| Chance that a rare monster appears instead of a normal one (`NM_LOTTERY_CHANCE`) | 5 times | 1 |
+| Longest wait for a rare monster (`NM_RESPAWN_MAX`) | 30 minutes | up to several days |
+
+They are in `settings/map.lua` and `settings/main.lua`.
 
 ## Skillchains and magic bursts
 
@@ -390,6 +434,29 @@ You can help each other:
 - **Which ones.** The 23 quests in `quest_steps.lua`. `together` in there has every step and how to tell
   that it is done, so they also notice when you did one alone. Say "next" if they missed it.
 
+### The big stories
+
+They know the way through what matters most: the missions of the three nations, Rise of the Zilart, Chains of Promathia, and the
+quests for jobs, artifact gear, weapon skills, level limits and the best earrings. For all other quests they only give advice.
+
+Nobody wrote these steps down. `story.lua` reads the quest scripts themselves:
+
+1. It makes a pretend copy of you. The copy answers from your real character, and keeps every change to itself.
+2. It tries everything those scripts react to: talking, trading, fighting, walking in, every answer in a scene.
+3. It looks for the shortest way to the end. This stops after 0.15 seconds, then it tries once more in another order.
+4. If there is no way, it pretends you have a higher level, another job, more fame and so on, until there is one. The
+   difference is what you still need.
+
+`guide.lua` puts the steps into words, and `helping.lua` leads you: gather the items, travel, walk ahead to the person or
+monster, and say what to do there. Whenever something about you changes, it looks again. So it does not matter in which order
+you do things, or whether you did some of it alone.
+
+They also know what is easy to miss: which of several ways into an area is the right one, that a door has to be passed, that
+another quest of the same person comes first, when to wait or leave, and how many merit points a level limit costs.
+
+A few steps are in other scripts, such as a quiz or 35 monsters within an hour. Those are written down in `elsewhere` at the
+top of `story.lua`.
+
 ## Catching up on real time
 
 When the last player leaves the zone, the adventurer is saved with the time and logged out. When
@@ -421,12 +488,26 @@ Levels, items and quest progress stay in the normal character tables.
 
 ## Chat
 
-- Keywords come first: `join`, `follow`, `wait`, `help`, `quest` and `bye`.
-- An AI model can come later, in a separate program. The game never waits for it.
-- The model may only suggest actions from a fixed list. Game code checks each one before running
-  it.
-- If the reply is late, the adventurer uses a written line.
-- Old conversations are shortened into a few memories.
+Written lines come first, and an AI model only gets what is left. The cheapest way that works wins:
+
+| Step | Who | Cost |
+|---|---|---|
+| 1. Written lines, spelling mistakes included | Lua | Free |
+| 2. Leave out what needs no answer, such as "lol" | Lua | Free |
+| 3. Sort what is left: a question about the game, or just chat? | Claude | About 1,000 tokens |
+| 4. A question about the game goes back to step 1 in clear words | Lua | Free |
+| 5. Chat is answered in the same call as step 3 | Claude | Nothing extra |
+
+- **One call for both.** A separate model for sorting would have to read the message first, and the chat model would read it
+  again. It would also need a second account and a second budget.
+- **The facts come from the game.** The model never explains a quest or an item. It can only pick from a list of routes.
+- **Nobody waits for it.** `tools/adventurer_ai.py` is a separate program. They talk through a table in the database. After 12
+  seconds they use a written line.
+- **The budget is fixed:** 50,000 tokens a day and 1,000,000 in any 30 days. When it is used up, they use written lines until
+  tomorrow. The worst case of a call is set aside before it starts, so the limit holds.
+- **Everything is counted** by day and kind. `!aibudget` shows it in the game.
+- **What is sent to Anthropic:** what you typed, your character's name, level and zone, how close you are, and shared memories.
+  Nothing is sent unless you start the program.
 
 ## Limits
 

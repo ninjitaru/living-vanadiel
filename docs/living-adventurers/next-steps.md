@@ -18,8 +18,8 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Find the best number of adventurers
 - [x] Quests together, skillchains, level sync and a safer revive (part 6)
 - [x] A tank, places for everyone and borrowed gear, so a party wins boss fights (part 7)
-- [x] Count how often an AI would be called, before connecting any
-- [ ] Read that count after some real playing, then decide
+- [x] More drops, missions and battlefields together, friendship, and AI chat with a fixed budget (part 8)
+- [ ] Try AI chat with a real account. Only a pretend one was tested
 
 All of this works without the game. Nobody has seen it in the real game yet. The
 Windows setup steps come from the LandSandBoat guides and have not been tried on the PC.
@@ -227,8 +227,7 @@ Run `py -3 .\tools\dbtool.py update` and rebuild first.
 
 ### Not done yet
 
-- The other 141 gear quests. They need fights, key items or steps in between
-- Battlefields together
+- The other gear quests. They only give advice for those. The important ones are done, see part 8
 - Moving on while no player is online at all. They catch up when you meet them
 
 ## Part 6: quests and skillchains together
@@ -267,12 +266,6 @@ their weapon, and nobody wears armor.
 | Level 50, normal | 36 of 36 | 36 of 36 | 95 | 94 |
 
 Casters fell first in most of the hard ones, because nobody used Provoke. Part 7 is about that.
-
-### Would an AI be worth it?
-
-Nothing calls an AI. Every private message or party line that nobody understands adds one to the server
-variable `[Adventurers]unknownChat`. To see it:
-`SELECT value FROM server_variables WHERE name = '[Adventurers]unknownChat';`
 
 ### Try it in the game
 
@@ -322,6 +315,70 @@ The monsters are real ones, 3 to 6 levels above the party, and nobody gets up ag
 - [ ] Invite five at level 30 or above. One should say that it changes jobs, and use Provoke
 - [ ] Look where they stand in a fight: one in front, fighters behind, mages away from it
 - [ ] Jump down a ledge. They should turn up next to you after about 12 seconds
+
+## Part 8: big stories, friendship and AI chat
+
+See [design.md](design.md) for the rules.
+
+| Part | Checked without the game |
+|---|---|
+| More drops and rare monsters | `generous_rates`, 5 tests |
+| The way through missions and important quests | 199 of 201 played from start to end, see below |
+| Leading you through one, and saying what is missing | `adventurers_guide`, 14 tests |
+| Battlefields | 16 story battlefields, 4 times each, see below |
+| Memories, friendship, writing first, partners | `adventurers_bonds` and `adventurers_talk`, 40 tests |
+| AI chat and its budget | `tools/test_adventurer_ai.py`, 11 tests against a pretend AI |
+
+### Do they know the way?
+
+A test player did exactly what the adventurers say, for every mission and quest on their list. The test gives the player the
+items and levels a story asks for. It does not check how hard the fights are.
+
+| | |
+|---|---|
+| Played to the end | 199 of 201 |
+| Of those, with one step done by hand, such as a quiz or 35 monsters in a day | 14 |
+| Stuck at a battlefield that this test player can not fight | 2: The Celestial Nexus and One to be Feared |
+
+Parties of adventurers won both of those battlefields, see the next table. To play them all again, in about two minutes:
+`XI_RUN_BENCHMARKS=1 ./xi_test --file together_on_stories`
+
+### Do they win?
+
+One player, who does little, with five adventurers in borrowed gear:
+
+| | Won |
+|---|---|
+| With the revive of this fork | 64 of 64 |
+| When everyone who falls stays down | 55 of 63 |
+
+The hardest without the revive are The Celestial Nexus (0 of 4), Dawn (2 of 4) and the one in Quicksand Caves (2 of 4).
+
+This also found a crash of the original server: it could go down after the last battle of Dawn, when somebody had left. That is
+fixed here, in `src/map/zone_entities.cpp`.
+
+### Set up AI chat
+
+Optional. Without it they use their written lines. It costs money: at most 2.5 US cents a day at the prices of January 2027, with the limits in
+`settings/main.lua`.
+
+1. `py -3 -m pip install -r tools\requirements-ai.txt`
+2. Install the `ant` program from `https://github.com/anthropics/anthropic-cli/releases`, then run `ant auth login`. It needs a
+   Claude Console account with credit. Setting `ANTHROPIC_API_KEY` works too. Never put a key into a file of this project.
+3. Start the server, then `py -3 tools\adventurer_ai.py` in a second window.
+4. Say something unusual to an adventurer, then type `!aibudget`.
+
+### Try it in the game
+
+- [ ] Run `py -3 .\tools\dbtool.py update` once. It adds the tables for memories and chat
+- [ ] An older `settings/main.lua` or `settings/map.lua` keeps its old values. Copy the new ones from `settings/default`:
+      `NM_LOTTERY_CHANCE`, `ADVENTURER_FIRST_WORDS`, `ADVENTURER_AI_...`, `DROP_RATE_MULTIPLIER`, `DROP_RATE_MINIMUM` and
+      `NM_RESPAWN_MAX`
+- [ ] Ask "what is my next mission?" and let one lead you
+- [ ] Sign up for a battlefield with a party. They should come in with you
+- [ ] Ask "do you remember when we met?" the next day
+- [ ] Become friends, log out for a day, and see who writes first
+- [ ] Count drops for an evening. Too many? Lower `DROP_RATE_MULTIPLIER`
 
 ## Testing without the game
 
