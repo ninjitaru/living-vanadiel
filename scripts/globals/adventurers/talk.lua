@@ -205,6 +205,9 @@ talk.adviseItem = function(mind, player, itemId, ways, opening, tell)
     end
 
     talk.speak(mind, string.format('%s %s', opening, gear.describeWay(player, ways[1])), tell)
+    if xi.chainBonus.describe(itemId) then
+        talk.speak(mind, string.format('It gives %s.', xi.chainBonus.describe(itemId)), tell)
+    end
 
     local way, prey = farmable(player, itemId, ways)
     local recipe    = crafting.recipeFor(itemId)

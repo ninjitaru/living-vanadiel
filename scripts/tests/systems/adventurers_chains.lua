@@ -19,6 +19,7 @@ describe('Adventurers and skillchains', function()
     local heard
 
     local chains = xi.adventurers.chains
+    local tactics = xi.adventurers.tactics
 
     local function adventurer()
         local entity = GetPlayerByID(adventurerId)
@@ -184,6 +185,8 @@ describe('Adventurers and skillchains', function()
         end
 
         stub('xi.adventurers.chains.skillsOf', { linking = linking, all = linking, strongest = linking[1] })
+        stub('xi.adventurers.tactics.weaponSkillDamage', 100)
+        stub('xi.chainBonus.skillchain', 0)
         local people = {}
         for index = 1, 6 do
             table.insert(people, {
@@ -370,7 +373,23 @@ describe('Adventurers and skillchains', function()
         mob:addStatusEffect(xi.effect.SKILLCHAIN, { power = xi.skillchainType.LIGHT, tier = 3, subPower = 1, duration = 9, origin = player })
         adventurer():setTP(3000)
         local mind = AdventurerBody.mindOf(adventurerId)
-        assert(chains.choose(adventurer(), mind, player, mob) == nil, 'Expected it to keep its TP')
+        assert(chains.choose(adventurer(), mind, player, mob, tactics.watch(adventurer(), mob, mind.now)) == nil, 'Expected it to keep its TP')
+    end)
+
+    it('break it when one strong hit ends the fight', function()
+        face({ job = xi.job.WAR, level = 30, mine = xi.item.BRONZE_SWORD, theirs = xi.item.BRONZE_SWORD })
+        AdventurerBody.disengage(adventurerId)
+        tickFor(2)
+        AdventurerBody.attack(adventurerId, mob)
+        mob:setHP(20)
+        adventurer():setTP(1000)
+        player:setTP(0)
+
+        -- Nothing they have links with this one
+        stub('xi.adventurers.chains.plan', {})
+        mob:addStatusEffect(xi.effect.SKILLCHAIN, { power = 0, tier = 0, subPower = 0, duration = 9, origin = player })
+        local mind = AdventurerBody.mindOf(adventurerId)
+        assert(chains.choose(adventurer(), mind, player, mob, tactics.watch(adventurer(), mob, mind.now + 1)), 'Expected it to hit')
     end)
 
     it('burst magic of the right element', function()

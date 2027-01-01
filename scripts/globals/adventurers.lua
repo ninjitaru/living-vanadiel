@@ -9,6 +9,7 @@ require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
 require('scripts/globals/adventurers/helping')
 require('scripts/globals/adventurers/people')
+require('scripts/globals/adventurers/tactics')
 require('scripts/globals/adventurers/talk')
 require('scripts/globals/adventurers/travel')
 require('scripts/globals/adventurers/work')
@@ -21,6 +22,7 @@ local chains   = xi.adventurers.chains
 local crafting = xi.adventurers.crafting
 local gear     = xi.adventurers.gear
 local helping  = xi.adventurers.helping
+local tactics  = xi.adventurers.tactics
 local talk     = xi.adventurers.talk
 local travel   = xi.adventurers.travel
 local work     = xi.adventurers.work
@@ -424,10 +426,42 @@ local function cast(adventurer, mind, target, spells, wait)
     return true
 end
 
--- Cures whoever is worst off. Kind ones step in earlier.
-local function cureSomeone(adventurer, mind, companion)
-    local spells = cures[adventurer:getMainJob()]
-    if not spells then
+-- HP that a cure gives back, about
+local cureSizes =
+{
+    [xi.magic.spell.CURE    ] = 30,
+    [xi.magic.spell.CURE_II ] = 90,
+    [xi.magic.spell.CURE_III] = 190,
+    [xi.magic.spell.CURE_IV ] = 400,
+}
+
+-- The strongest in an emergency. Otherwise one that is not mostly wasted.
+local function cure(adventurer, mind, member, isUrgent)
+    local missing = member:getMaxHP() - member:getHP()
+    local fitting = {}
+    for _, entry in ipairs(cures[adventurer:getMainJob()]) do
+        if isUrgent or cureSizes[entry[1]] <= missing * 1.1 then
+            table.insert(fitting, entry)
+        end
+    end
+
+    return cast(adventurer, mind, member, fitting, isUrgent and 4 or 6)
+end
+
+-- Cures whoever is worst off. Kind ones step in earlier. In a fight it depends on how that goes.
+local function cureSomeone(adventurer, mind, companion, battle)
+    if not cures[adventurer:getMainJob()] then
+        return false
+    end
+
+    local comfort = 45 + mind.kindness * 0.3
+    if battle then
+        local hurt, isUrgent = tactics.chooseCure(battle, adventurer, comfort, 20, mind.now)
+        if hurt and cure(adventurer, mind, hurt, isUrgent) then
+            tactics.claimCure(battle, adventurer, hurt, mind.now, 3)
+            return true
+        end
+
         return false
     end
 
@@ -445,51 +479,58 @@ local function cureSomeone(adventurer, mind, companion)
         end
     end
 
-    return worst:getHPP() < 45 + mind.kindness * 0.3 and cast(adventurer, mind, worst, spells, 6)
+    return worst:getHPP() < comfort and cure(adventurer, mind, worst, worst:getHPP() < 30)
 end
 
--- A spell of the skillchain's element that lands in time. Healers keep enough MP to cure.
-local function burst(adventurer, mind, target)
+-- Whoever the monster attacks should not make it any angrier
+local function isHunted(adventurer, target)
+    local prey = target:getTarget()
+    return prey ~= nil and prey:getID() == adventurer:getID() and adventurer:getHPP() < 80
+end
+
+-- A spell of the skillchain's element that lands in time, or nil. Healers keep enough MP to cure, unless it ends the fight.
+local function chooseBurst(adventurer, mind, target, battle)
     local job    = adventurer:getMainJob()
     local spells = burstSpells[job]
-    if
-        not spells or
-        mind.now < (mind.nextBurst or 0) or
-        (isHealer[job] and adventurer:getMPP() < settings.healerReserve)
-    then
-        return false
+    if not spells or mind.now < (mind.nextBurst or 0) then
+        return nil
     end
 
-    local spell = chains.findBurst(adventurer, target, spells)
-    if not spell then
-        return false
-    end
-
-    AdventurerBody.cast(adventurer:getID(), target, spell)
-    mind.nextBurst = mind.now + GetSpell(spell):getCastTime() / 1000 + settings.afterCast
-    mind.nextCast  = mind.nextBurst
-    return true
+    local spell   = chains.findBurst(adventurer, mind, target, spells, battle)
+    local isSaver = isHealer[job] and adventurer:getMPP() < settings.healerReserve
+    local isLast  = battle.finisher and battle.finisher.who == adventurer:getID() and battle.finisher.till > mind.now
+    return (isLast or not isSaver) and spell or nil
 end
 
 local function fight(adventurer, mind, companion, target)
-    if cureSomeone(adventurer, mind, companion) then
+    local battle = tactics.watch(adventurer, target, mind.now)
+    chains.decide(adventurer, mind, companion, target, battle)
+    local spell = chooseBurst(adventurer, mind, target, battle)
+    if cureSomeone(adventurer, mind, companion, battle) then
         return
     end
 
     chains.comment(adventurer, mind, companion, target)
-    if burst(adventurer, mind, target) then
+    if spell then
+        AdventurerBody.cast(adventurer:getID(), target, spell)
+        mind.nextBurst = mind.now + GetSpell(spell):getCastTime() / 1000 + settings.afterCast
+        mind.nextCast  = mind.nextBurst
         return
     end
 
-    local skill = chains.choose(adventurer, mind, companion, target)
+    local skill = chains.choose(adventurer, mind, companion, target, battle)
     if skill then
-        mind.holdsSince = nil
+        battle.decidedAt = nil
         AdventurerBody.weaponSkill(adventurer:getID(), target, skill)
         return
     end
 
-    if not chains.isComing(adventurer, mind, target) then
-        cast(adventurer, mind, target, nukes[adventurer:getMainJob()], 12)
+    local isRace = tactics.isRace(battle, isHealer)
+    if
+        isRace or
+        (not chains.isComing(target, battle) and not isHunted(adventurer, target))
+    then
+        cast(adventurer, mind, target, nukes[adventurer:getMainJob()], isRace and 6 or 12)
     end
 end
 

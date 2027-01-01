@@ -3,25 +3,26 @@
 -- They look for the order of weapon skills that does the most damage for everyone who is ready. Casters wait for the skillchain.
 -----------------------------------
 require('scripts/globals/skillchain_help')
+require('scripts/globals/adventurers/tactics')
 require('scripts/globals/adventurers/talk')
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
 xi.adventurers.chains = xi.adventurers.chains or {}
 
-local chains = xi.adventurers.chains
-local help   = xi.skillchainHelp
-local talk   = xi.adventurers.talk
+local chains  = xi.adventurers.chains
+local help    = xi.skillchainHelp
+local tactics = xi.adventurers.tactics
+local talk    = xi.adventurers.talk
 
-local holdTime     = 15   -- Seconds to keep TP for a partner
+local patience     = 15   -- Seconds to wait for a player who is ready
 local holdUntil    = 2900 -- TP. More than 3000 is wasted.
-local almostReady  = 500  -- TP of a partner worth waiting for
-local leastHealth  = 15   -- Percent of a monster that will not live through a skillchain
+local waits        = { 0, 5, 15, 30, 45 } -- Seconds to wait for more partners. What is best depends on the fight.
 local lastMoment   = 2.5  -- Seconds left when it closes in the player's place
 local castReserve  = 0.8  -- Seconds to spare for a magic burst
 local planTime     = 20   -- Seconds before it looks for a better order
-local playerCloses = 1.3  -- The player gets the big number, unless someone else is much stronger
-local burstWeight  = 12   -- Points a magic burst is worth when there is a caster
+local playerCloses = 1.1  -- The player gets the big number, unless someone else is stronger
+local burstShare   = 1.5  -- Damage of a spell for the first guess, in weapon skills
 local lessons      = 3    -- Times it explains something before it gets brief
 
 local casters = set{ xi.job.BLM, xi.job.RDM, xi.job.SCH, xi.job.GEO }
@@ -74,14 +75,13 @@ local function fightersOf(adventurer, target)
     return list
 end
 
-local function hasCaster(adventurer)
+-- Someone who can do magic bursts, or nil
+local function casterIn(adventurer)
     for _, member in pairs(adventurer:getParty()) do
         if casters[member:getMainJob()] and member:isAlive() then
-            return true
+            return member
         end
     end
-
-    return false
 end
 
 -----------------------------------
@@ -110,12 +110,13 @@ local function nextLink(type, skillId)
     end)
 end
 
--- The last weapon skill decides the damage, and the player gets the big number unless someone else is much stronger
-local function strengthOf(fighter, skill)
-    return (20 + skill.skill) * (AdventurerBody.isAdventurer(fighter:getID()) and 1 or playerCloses)
+-- The player gets the big number, unless someone else is stronger
+local function weightOf(fighter)
+    return AdventurerBody.isAdventurer(fighter:getID()) and 1 or playerCloses
 end
 
--- The order of weapon skills that does the most damage together, everyone once: { { who, skill, type, level, count } }, score.
+-- The order of weapon skills that does the most damage together, everyone once, and its score. A step is
+-- { who, skill, type, level, count, damage, added, burst }: damage is the weapon skill, added the skillchain on top.
 -- start tells what is open already: { type, count }, or { open = true, count = 0 } after a single weapon skill. Without it the
 -- first step opens.
 -- It looks at every order, but a skillchain of the same type with the same people left is only worked out once.
@@ -123,15 +124,37 @@ chains.plan = function(fighters, target, withCaster, start)
     local solved = {}
     local worths = {}
 
-    local function worth(fighter, skill, type, level, count)
+    -- Equipment makes the skillchains of some stronger than those of others
+    local worn = {}
+    for index, fighter in ipairs(fighters) do
+        worn[index] = 1 + xi.chainBonus.skillchain(fighter) / 100
+    end
+
+    local function stepOf(index, skill, type, level, count)
         local key   = type * 10 + count
         worths[key] = worths[key] or
         {
-            times = xi.combat.skillchain.getMultiplierOn(target, type, level, count),
-            burst = withCaster and burstWeight * help.bursts(fighter, target, type, count)[1].times or 0,
+            times = type > 0 and xi.combat.skillchain.getMultiplierOn(target, type, level, count) or 0,
+            burst = type > 0 and withCaster and help.bursts(withCaster, target, type, count)[1].times * burstShare or 0,
         }
 
-        return strengthOf(fighter, skill) * worths[key].times + worths[key].burst
+        local fighter = fighters[index]
+        local damage  = tactics.weaponSkillDamage(fighter, skill)
+        local times   = worths[key].times * worn[index]
+        local step    =
+        {
+            who    = fighter:getID(),
+            skill  = skill,
+            type   = type,
+            level  = level,
+            count  = count,
+            times  = times,
+            damage = damage,
+            added  = damage * times,
+            burst  = damage * worths[key].burst,
+        }
+
+        return step, damage + step.added * weightOf(fighter) + step.burst
     end
 
     local function best(used, state)
@@ -156,9 +179,9 @@ chains.plan = function(fighters, target, withCaster, start)
                 if type > 0 then
                     local count = math.min(state.count + 1, xi.combat.skillchain.maxLinks)
                     local after = best(bit.bor(used, bit1), { type = type, count = count })
-                    local score = worth(fighter, skill, type, level, count) + after.score
-                    if score > found.score then
-                        found = { score = score, step = { who = fighter:getID(), skill = skill, type = type, level = level, count = count }, after = after }
+                    local step, score = stepOf(index, skill, type, level, count)
+                    if score + after.score > found.score then
+                        found = { score = score + after.score, step = step, after = after }
                     end
                 end
             end
@@ -177,8 +200,9 @@ chains.plan = function(fighters, target, withCaster, start)
         for index, fighter in ipairs(fighters) do
             for _, skill in ipairs(chains.skillsOf(fighter).linking) do
                 local after = best(bit.lshift(1, index - 1), { opener = skill.id, count = 0 })
-                if after.score > chosen.score then
-                    chosen = { score = after.score, step = { who = fighter:getID(), skill = skill, type = 0, level = 0, count = 0 }, after = after }
+                local step, score = stepOf(index, skill, 0, 0, 0)
+                if after.step and score + after.score > chosen.score then
+                    chosen = { score = score + after.score, step = step, after = after }
                 end
             end
         end
@@ -193,10 +217,22 @@ chains.plan = function(fighters, target, withCaster, start)
     return steps, score
 end
 
-local function withTp(fighters, least)
+-- Those who can use a weapon skill within so many seconds
+local function readyWithin(fighters, fight, seconds)
     local list = {}
     for _, fighter in ipairs(fighters) do
-        if fighter:getTP() >= least then
+        if tactics.timeToTp(fight, fighter) <= seconds then
+            table.insert(list, fighter)
+        end
+    end
+
+    return list
+end
+
+local function without(fighters, player)
+    local list = {}
+    for _, fighter in ipairs(fighters) do
+        if not player or fighter:getID() ~= player:getID() then
             table.insert(list, fighter)
         end
     end
@@ -222,7 +258,7 @@ local function planFor(adventurer, mind, people, target)
             end
         end
 
-        plans[mark] = { till = now + planTime, steps = chains.plan(people, target, hasCaster(adventurer)) }
+        plans[mark] = { till = now + planTime, steps = chains.plan(people, target, casterIn(adventurer)) }
     end
 
     return plans[mark].steps
@@ -258,7 +294,7 @@ local function announceOpening(adventurer, mind, player, steps)
         return
     end
 
-    local bonus = xi.combat.skillchain.getMultiplier(after.level, after.count) * 100
+    local bonus = after.times * 100
     local close = help.pretty(after.skill.name)
     if teaches(mind, 'close') then
         talk.call(adventurer, mind, string.format('%s! Count to three, then use %s. That makes %s, +%u%% of your damage.', skill, close, help.names[after.type], bonus))
@@ -278,7 +314,7 @@ end
 local function tellNext(adventurer, mind, step)
     if mind.toldStep ~= step.count then
         mind.toldStep = step.count
-        talk.call(adventurer, mind, string.format('Go on, %s! That makes %s, +%u%%.', help.pretty(step.skill.name), help.names[step.type], xi.combat.skillchain.getMultiplier(step.level, step.count) * 100))
+        talk.call(adventurer, mind, string.format('Go on, %s! That makes %s, +%u%%.', help.pretty(step.skill.name), help.names[step.type], step.times * 100))
     end
 end
 
@@ -343,47 +379,157 @@ local function shareElement(one, other)
     return false
 end
 
--- While something is open. Anything that does not link would put an end to it.
-local function continueChain(adventurer, mind, player, fighters, target, window)
-    local me    = adventurer:getID()
-    local ready = withTp(fighters, 1000)
-    local start = { type = window.type, count = window.count }
-    if window.level == 0 then
+-- Seconds until everyone in a plan has the TP
+local function waitOf(steps, fighters, fight)
+    local longest = 0
+    for _, step in ipairs(steps) do
+        longest = math.max(longest, tactics.timeToTp(fight, byId(fighters, step.who)))
+    end
+
+    return longest
+end
+
+-- Everyone who is ready uses the best they have, right now. The player decides for themselves.
+local function allAtOnce(fighters, fight, player)
+    local hits = {}
+    for _, fighter in ipairs(without(readyWithin(fighters, fight, 0), player)) do
+        local strongest = chains.skillsOf(fighter).strongest
+        if strongest then
+            table.insert(hits, { at = 0, damage = tactics.weaponSkillDamage(fighter, strongest), extra = 0 })
+        end
+    end
+
+    return #hits > 0 and { hits = hits } or nil
+end
+
+-- New skillchains: with those who are ready, or with more of them a bit later
+local function openings(adventurer, mind, player, fighters, target, fight)
+    local choices = {}
+    local sizes   = {}
+    local isFull  = false
+    for _, fighter in ipairs(fighters) do
+        isFull = isFull or (fighter:getTP() >= holdUntil and AdventurerBody.isAdventurer(fighter:getID()))
+    end
+
+    -- After a while they go on without a player who does something else
+    local isReady    = player and player:getTP() >= 1000
+    fight.readySince = isReady and (fight.readySince or mind.now) or nil
+    if fight.readySince and mind.now - fight.readySince > patience then
+        fighters = without(fighters, player)
+    end
+
+    for _, seconds in ipairs(isFull and { 0 } or waits) do
+        local people = readyWithin(fighters, fight, seconds)
+        if #people >= 2 and not sizes[#people] then
+            sizes[#people] = true
+            local steps    = planFor(adventurer, mind, people, target)
+            if #steps >= 2 then
+                local wait = waitOf(steps, fighters, fight)
+                local cost = 0
+                for _, step in ipairs(steps) do
+                    cost = cost + tactics.costOfWaiting(fight, byId(fighters, step.who), step.skill, wait)
+                end
+
+                table.insert(choices, { steps = steps, cost = cost, hits = tactics.hitsOf(steps, wait) })
+            end
+        end
+    end
+
+    return choices
+end
+
+-- Ways to go on with the one that is open
+local function continuations(adventurer, player, fighters, target, fight, open)
+    local start = { type = open.type, count = open.count }
+    if open.level == 0 then
         start = { open = true, count = 0 }
     end
 
-    local steps = chains.plan(ready, target, hasCaster(adventurer), start)
-    local step  = steps[1]
-    if step and player and step.who == player:getID() then
+    local choices = {}
+    local people  = open.closesIn <= lastMoment and without(fighters, player) or fighters
+    local sizes   = {}
+    for _, seconds in ipairs({ 0, math.max(0, open.closesIn - 1) }) do
+        local able = readyWithin(people, fight, seconds)
+        if #able > 0 and not sizes[#able] then
+            sizes[#able]   = true
+            local steps    = chains.plan(able, target, casterIn(adventurer), start)
+            local first    = steps[1] and tactics.timeToTp(fight, byId(fighters, steps[1].who)) or 0
+            local hasBegun = #steps > 0
+            if hasBegun and first < open.closesIn then
+                table.insert(choices, { steps = steps, isOpen = true, hits = tactics.hitsOf(steps, math.max(open.readyIn, first)) })
+            end
+        end
+    end
+
+    return choices
+end
+
+-- What the party does now. Everyone gets the same answer, so they act together:
+-- { steps } for a skillchain, with isOpen when it goes on, {} for everyone at once, or nil to wait.
+chains.decide = function(adventurer, mind, player, target, fight)
+    if fight.decidedAt == mind.now then
+        return fight.choice
+    end
+
+    local fighters = fightersOf(adventurer, target)
+    local open     = SkillchainInfo.window(target)
+    local choices  = {}
+    if open then
+        choices = continuations(adventurer, player, fighters, target, fight, open)
+    end
+
+    -- Nothing links any more. Casters get a moment for their magic burst before something else takes its place.
+    local isBurstTime = open and open.level > 0 and (isSomeoneCasting(adventurer) or (casterIn(adventurer) and open.closesIn > 5))
+    if #choices == 0 and not isBurstTime then
+        choices = openings(adventurer, mind, player, fighters, target, fight)
+    end
+
+    local atOnce = allAtOnce(fighters, fight, player)
+    if atOnce then
+        table.insert(choices, atOnce)
+    end
+
+    local choice   = tactics.pick(target:getHP(), tactics.pace(fight), choices, tactics.firstToFall(fight))
+    fight.decidedAt = mind.now
+    if choice and not choice.steps and isBurstTime and not choice.kills then
+        choice = nil
+    end
+
+    if choice then
+        choice.at = mind.now
+    end
+
+    fight.choice = choice
+    return choice
+end
+
+-- The next step of an open one, or nil to wait. Anything that does not link would put an end to it.
+local function continueChain(adventurer, mind, player, target, steps)
+    local open = SkillchainInfo.window(target)
+    local step = steps[1]
+    if player and step.who == player:getID() then
         if mind.wentLast then
             tellNext(adventurer, mind, step)
         end
 
-        -- Leave it to the player for as long as there is time
-        if window.closesIn > lastMoment then
-            return nil
-        end
-
-        local others = {}
-        for _, fighter in ipairs(ready) do
-            if fighter:getID() ~= player:getID() then
-                table.insert(others, fighter)
-            end
-        end
-
-        step = chains.plan(others, target, hasCaster(adventurer), start)[1]
+        return nil
     end
 
-    if not step or step.who ~= me or window.readyIn > 0 then
+    if
+        step.who ~= adventurer:getID() or
+        adventurer:getTP() < 1000 or
+        not open or
+        open.readyIn > 0
+    then
         return nil
     end
 
     -- Someone may be casting for a magic burst, which needs the element that is there now
     if
-        window.level > 0 and
-        window.closesIn > lastMoment and
+        open.level > 0 and
+        open.closesIn > lastMoment and
         isSomeoneCasting(adventurer) and
-        not shareElement(window.type, step.type)
+        not shareElement(open.type, step.type)
     then
         return nil
     end
@@ -392,74 +538,41 @@ local function continueChain(adventurer, mind, player, fighters, target, window)
 end
 
 -- Which weapon skill to use now: id, or nil to keep the TP
-chains.choose = function(adventurer, mind, player, target)
-    local tp     = adventurer:getTP()
-    local window = SkillchainInfo.window(target)
-    if not window then
+chains.choose = function(adventurer, mind, player, target, fight)
+    if not SkillchainInfo.window(target) then
         mind.toldStep = nil
         mind.wentLast = nil
     end
 
-    if tp < 1000 then
-        mind.holdsSince = nil
-        if window and window.level > 0 and player and mind.wentLast then
-            continueChain(adventurer, mind, player, fightersOf(adventurer, target), target, window)
-        end
-
-        return nil
-    end
-
+    local choice    = chains.decide(adventurer, mind, player, target, fight)
     local strongest = chains.skillsOf(adventurer).strongest
-    local fighters  = fightersOf(adventurer, target)
-    if not strongest then
+    local isReady   = adventurer:getTP() >= 1000
+    if not choice or not strongest then
         return nil
-    elseif #fighters < 2 then
-        return strongest.id
-    end
-
-    if window then
-        local skill   = continueChain(adventurer, mind, player, fighters, target, window)
+    elseif not choice.steps then
+        return isReady and strongest.id or nil
+    elseif choice.isOpen then
+        local skill   = continueChain(adventurer, mind, player, target, choice.steps)
         mind.wentLast = skill ~= nil or mind.wentLast
         return skill and skill.id
     end
 
-    mind.holdsSince = mind.holdsSince or mind.now
-    local canHold   = mind.now - mind.holdsSince < holdTime and tp < holdUntil
-    local steps     = planFor(adventurer, mind, withTp(fighters, almostReady), target)
-    if target:getHPP() < leastHealth then
-        return strongest.id
-    end
-
-    -- Nobody starts before the last one of them is ready. After a while, those who are go ahead.
-    if not canHold then
-        local others = {}
-        for _, fighter in ipairs(withTp(fighters, 1000)) do
-            if not player or fighter:getID() ~= player:getID() then
-                table.insert(others, fighter)
-            end
-        end
-
-        steps = planFor(adventurer, mind, others, target)
-    end
-
-    local isIn = false
+    local steps = choice.steps
+    local me    = adventurer:getID()
+    local isIn  = false
+    local isOn  = true
     for _, step in ipairs(steps) do
-        isIn = isIn or step.who == adventurer:getID()
+        local member = GetPlayerByID(step.who)
+        isIn         = isIn or step.who == me
+        isOn         = isOn and member ~= nil and member:getTP() >= 1000
     end
 
-    if #steps < 2 or not isIn then
-        -- It would spoil what the others are about to do
-        return #steps < 2 and strongest.id or nil
-    end
-
-    for _, step in ipairs(steps) do
-        local fighter = byId(fighters, step.who)
-        if not fighter or fighter:getTP() < 1000 then
-            return nil
-        end
-    end
-
-    if steps[1].who ~= adventurer:getID() then
+    if not isIn then
+        -- It would spoil what the others are about to do, but more TP than this is wasted
+        return adventurer:getTP() >= holdUntil and strongest.id or nil
+    elseif not isOn then
+        return nil
+    elseif steps[1].who ~= me then
         askToOpen(adventurer, mind, player, steps)
         return nil
     end
@@ -469,48 +582,74 @@ chains.choose = function(adventurer, mind, player, target)
     return steps[1].skill.id
 end
 
--- The best spell that still finishes in time, or nil. spells are { spell, level }, strongest first.
-chains.findBurst = function(adventurer, target, spells)
-    local window = SkillchainInfo.window(target)
-    if not window or window.level == 0 then
+-- The spell for a magic burst, or nil: it finishes in time and does the most, or is the cheapest that kills.
+-- spells are { spell, level }.
+chains.findBurst = function(adventurer, mind, target, spells, fight)
+    local open = SkillchainInfo.window(target)
+    if not open or open.level == 0 then
         return nil
     end
 
+    local hp     = target:getHP()
+    local choice = fight.choice
+    local goesOn = choice and choice.isOpen and not choice.kills and #choice.steps > 0
     local best
-    local bestScore = 0
-    for index, entry in ipairs(spells) do
+    for _, entry in ipairs(spells) do
         local spell   = GetSpell(entry[1])
         local element = spell and spell:getElement() or 0
         if
             spell and
             element >= xi.element.FIRE and
-            xi.data.element.skillchainElementTable[element][window.type] > 0 and
+            xi.data.element.skillchainElementTable[element][open.type] > 0 and
             adventurer:getMainLvl() >= entry[2] and
             adventurer:hasSpell(entry[1]) and
             adventurer:getMP() >= spell:getMPCost() and
             not adventurer:hasRecast(xi.recast.MAGIC, entry[1]) and
-            spell:getCastTime() / 1000 + castReserve < window.closesIn
+            spell:getCastTime() / 1000 + castReserve < open.closesIn
         then
-            local score = (#spells - index + 4) * xi.spells.damage.getMagicBurstMultiplier(adventurer, target, element, window.count)
-            if score > bestScore then
-                best      = entry[1]
-                bestScore = score
+            local cost   = spell:getMPCost()
+            local damage = tactics.spellDamage(adventurer, target, spell, open.count)
+            local kills  = damage * 0.8 >= hp
+            local isBetter
+            if not best or kills ~= best.kills then
+                isBetter = not best or kills
+            elseif kills then
+                isBetter = cost < best.cost
+            else
+                isBetter = damage > best.damage
+            end
+
+            if isBetter then
+                best = { spell = entry[1], damage = damage, kills = kills, cost = cost, seconds = spell:getCastTime() / 1000 }
             end
         end
     end
 
-    return best
-end
-
--- Whether a skillchain is about to happen, so that casters keep their MP for it
-chains.isComing = function(adventurer, mind, target)
-    local window = SkillchainInfo.window(target)
-    if window then
-        return window.level == 0
+    -- The next link gives more, so the last MP waits for it
+    if
+        not best or
+        (goesOn and not best.kills and adventurer:getMP() < best.cost * 2)
+    then
+        return nil
     end
 
-    local fighters = fightersOf(adventurer, target)
-    return #fighters >= 2 and #planFor(adventurer, mind, withTp(fighters, almostReady), target) >= 2
+    if best.kills then
+        fight.finisher = { who = adventurer:getID(), till = mind.now + 1, seconds = best.seconds }
+    end
+
+    return best.spell
+end
+
+-- Whether there is a skillchain to come before the fight is over. Casters keep their MP for it, because a burst does twice
+-- as much with the same MP.
+chains.isComing = function(target, fight)
+    local open = SkillchainInfo.window(target)
+    if open then
+        return open.level == 0
+    end
+
+    local choice = fight.choice
+    return choice ~= nil and choice.steps ~= nil and choice.hits[2].at < fight.hp / tactics.pace(fight)
 end
 
 -----------------------------------
@@ -532,6 +671,7 @@ chains.explain = function(adventurer, mind, player, tell)
         talk.speak(mind, 'With the weapon skills we have now, the two of us can not make one yet. Raise your weapon skill, or try another weapon.', tell)
     end
 
+    talk.speak(mind, string.format('Good weapons make it stronger. Mine adds %u%%, yours %u%%. The best there is adds %u%%. Type !chains to see what you wear.', xi.chainBonus.skillchain(adventurer), xi.chainBonus.skillchain(player), xi.chainBonus.most), tell)
     talk.speak(mind, 'After a skillchain, a spell of its element nearly doubles in damage. That is a magic burst. Wait until you see the skillchain, then cast right away. It has to finish within nine seconds.', tell)
     if last then
         local names = {}

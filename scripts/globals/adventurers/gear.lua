@@ -5,6 +5,7 @@
 -----------------------------------
 require('scripts/globals/adventurers/travel')
 require('scripts/globals/adventurers/words')
+require('scripts/globals/chain_bonus')
 -----------------------------------
 local sources = require('scripts/globals/adventurers/gear_sources')
 local travel  = xi.adventurers.travel
@@ -267,7 +268,10 @@ gear.score = function(someone, itemId, slot)
         score = score + damage / info.delay * 600 * matter * job[3][info.skill] * practice(someone, info.skill)
     end
 
-    return math.max(score, 0.1)
+    -- Skillchains are about a tenth of what a fighter does, magic bursts more of what a caster does
+    local skillchain, burst = xi.chainBonus.ofItem(itemId)
+    local part              = job[1] == 'nuker' and burst * 0.3 or skillchain * 0.1
+    return math.max(score * (1 + part / 100), 0.1)
 end
 
 local function usable(someone, itemId, level)

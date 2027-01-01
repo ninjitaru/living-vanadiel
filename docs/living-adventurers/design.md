@@ -245,14 +245,46 @@ This is not the Level Sync of the game, which needs level 10 and takes away buff
 - **Magic burst:** a spell of the skillchain's element that finishes while it is open does about twice
   the damage.
 
-What they do, in `chains.lua`:
+### Equipment makes them stronger
 
-- **The best order.** They look at the real weapon skills of everyone who has TP, and find the order that
-  does the most damage in total. Level 4 needs a weapon skill with Light or Darkness of its own, mostly
-  from the best weapons. Without one, the best they can do ends at level 3.
-- **Together.** They keep their TP for up to 15 seconds until everyone in the plan is ready, and never use
-  something that would break an open skillchain. If you do not take your turn, one of them does.
-- **Bursts.** Casters save their MP for it, and pick the element the monster resists least.
+The rules of skillchains stay as they are. Equipment adds to the damage instead (`chain_bonus.lua`):
+
+| What | More damage | Level 4 on the fifth link |
+|---|---|---|
+| Nothing special | 0% | 2.7 times |
+| Best weapon at level 1 to 5 | +10% | 3.0 |
+| Best weapon at 50 | +64% | 4.4 |
+| Best weapon at 75 | +94% | 5.2 |
+| Ultimate weapon at 75 | +150% | 6.8 |
+| Best weapon of item level 119 | +148% | 6.7 |
+| Ultimate weapon at 99, then 119 | +230% to +290% | 8.9 to 10.5 |
+| Last stage of an ultimate weapon | +370% | 12.7 |
+
+- Best is per job and weapon type, in every five levels. Those close to it get 60% or 30% of its bonus.
+- The best armor adds 1% to 5% a piece. Of weapons only the best one counts. +370% is the most in total.
+- A critical success in crafting adds 8% to 32% on a weapon and a quarter of that on armor. The game shows
+  these on the item. It can not show the others, so `!chains` lists them.
+- **Who counts:** the one who closes, and the one who casts the burst.
+- **Magic bursts** of casters get the same. Without equipment a burst only grows by 0.1 times with every link, up
+  to about 2.4 times. It does not grow with the damage of the skillchain.
+- `tools/build_chain_bonus.py` decides which items have it. `ENABLE_CHAIN_BONUS` turns it off.
+
+### What adventurers do
+
+They look at the whole fight (`tactics.lua`), not at the biggest number. Every second they work out how long the
+monster will live with each choice, from what really happened so far: damage, HP lost, TP gained, and what each
+weapon skill did. The choices are everyone at once, a skillchain with those who are ready, or waiting up to 45
+seconds for a longer one. The one that ends the fight first wins, and nobody may fall before that.
+
+- **The best order** (`chains.lua`). They find the order of weapon skills that does the most damage in total, with
+  everyone's equipment. With the right weapon skills that is level 4 on the fifth. Without a weapon skill that has
+  Light or Darkness of its own, the best they can do ends at level 3.
+- **Breaking one off.** When a strong hit ends the fight now, or when nothing links any more.
+- **Healing first.** They only put off a cure when their own hit or burst ends the fight well before anyone
+  falls. Two healers do not cure the same one, and cures fit what is missing, because MP decides long fights.
+- **Bursts.** Casters save their MP for them, and take the spell that does the most and still lands in time. If one
+  kills, they take the cheapest that does. When nobody can cure any more, they use everything.
+- **With you.** They leave your turn to you, but not for longer than 15 seconds.
 - **Teaching.** They say what they open with, what you should use, when, and what that gives. After three
   times they are brief. Ask "how do skillchains work?" for an explanation with a pair for the two of you.
 

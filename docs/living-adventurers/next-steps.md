@@ -238,6 +238,8 @@ See [design.md](design.md) for the rules.
 |---|---|
 | Quests together | `scripts/globals/adventurers/helping.lua`, `quest_steps.lua` |
 | Skillchains and magic bursts | `scripts/globals/adventurers/chains.lua` |
+| What is best for the whole fight | `scripts/globals/adventurers/tactics.lua` |
+| Equipment that makes them stronger | `scripts/globals/chain_bonus.lua`, `tools/build_chain_bonus.py` |
 | Help on the screen, for every player | `scripts/globals/skillchain_help.lua`, `!chains` |
 | What a skillchain would become | `src/map/lua/lua_skillchain_info.cpp` |
 | A safe place to get up | `src/map/utils/safespot.cpp` |
@@ -245,8 +247,25 @@ See [design.md](design.md) for the rules.
 | Tests in `scripts/tests/systems/` | What they check |
 |---|---|
 | `together_on_quests.lua` (27) | Every step of every quest as a player, one from start to end, helping each other |
-| `adventurers_chains.lua` (8) | The best order against trying all of them, a long one in a real fight, bursts, teaching |
+| `adventurers_tactics.lua` (10) | Skillchain, hit at once or cure, depending on how the fight will end |
+| `chain_bonus.lua` (6) | 2.7 to 12.7 times with the real damage formula, stages, casters, level, switch |
+| `adventurers_chains.lua` (9) | The best order against trying all of them, a long one in a real fight, bursts, teaching |
 | `skillchain_help.lua` (6) | The same result as the game, bars, chat lines, mistakes, turning it off |
+
+### Is the planning better?
+
+The same party of six in the same fights, before and after they looked at the whole fight. The player only hits with
+their weapon, and nobody wears armor.
+
+| Fight | Won before | Won after | Seconds before | Seconds after |
+|---|---|---|---|---|
+| Level 50, long | 19 of 83 | 34 of 75 | 361 | 324 |
+| Level 75, long | 62 of 154 | 34 of 90 | 328 | 318 |
+| Level 75, best weapons | 22 of 48 | 22 of 48 | 297 | 297 |
+| Level 75, ultimate weapons | 45 of 48 | 47 of 48 | 164 | 145 |
+| Level 50, normal | 36 of 36 | 36 of 36 | 95 | 94 |
+
+Casters fall first in most of the hard ones, because nobody uses Provoke yet. That is the next thing to improve.
 
 ### Would an AI be worth it?
 
@@ -256,7 +275,9 @@ variable `[Adventurers]unknownChat`. To see it:
 
 ### Try it in the game
 
-- [ ] An older `settings/main.lua` can get `REVIVE_PROTECTION = 120` and `ENABLE_SKILLCHAIN_HELP = true`
+- [ ] An older `settings/main.lua` can get `REVIVE_PROTECTION = 120` and `ENABLE_SKILLCHAIN_HELP = true` and
+  `ENABLE_CHAIN_BONUS = true`
+- [ ] Type `!chains`. It should list what your equipment adds
 - [ ] Use a weapon skill. Bars should show up with a wait, then your next weapon skill and its bonus. Nobody
   has seen how they look yet. `!chains chat` turns them off
 - [ ] Team up with one above your level. The party list should show it at your level
