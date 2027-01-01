@@ -114,7 +114,7 @@ constexpr auto  kStuckTime        = 90s; // without getting anywhere before it t
 constexpr float kExitDistance     = 8.0f;
 constexpr float kRepathDistance   = 2.0f;
 constexpr float kMovedDistance    = 0.5f;
-constexpr float kArrivedDistance  = 5.0f;
+constexpr float kArrivedDistance  = 4.0f; // Less than talkRange in the scripts, or it would stop just out of reach
 constexpr float kHearingDistance  = 20.0f;
 
 // Life while nobody is watching. They play about three hours a day, like many people do.

@@ -94,11 +94,6 @@ describe('Adventurers and a player on a quest', function()
         end)
     end
 
-    local function inWestRonfaure()
-        -- With a healer there is no reason to change jobs
-        meet({ zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273, job = xi.job.WHM, level = 10 })
-    end
-
     -- Types it like a real client does
     local function chat(message, kind)
         xi.test.world:skipTime(2)
@@ -123,6 +118,7 @@ describe('Adventurers and a player on a quest', function()
         xi.test.world:setSetting('main.ADVENTURER_LOGOUT_DELAY', 180)
         adventurerId = 0
     end)
+
     after_each(function()
         DeleteAdventurer(adventurerId)
 
@@ -131,6 +127,7 @@ describe('Adventurers and a player on a quest', function()
             assert(not string.find(line, 'could not think') and not string.find(line, 'could not answer'), line)
         end
     end)
+
     local function act(name, step, log, questId, steps)
         if step.trade then
             local items = {}

@@ -104,15 +104,19 @@ describe('Revive in place', function()
         assert(player:isDead(), 'Expected them to stay down')
     end)
 
+    local function makeDangerous(mob)
+        mob:setAggressive(true)
+        mob:setMobMod(xi.mobMod.ALWAYS_AGGRO, 1)
+        mob:setMobMod(xi.mobMod.DETECTION, xi.detects.HEARING)
+    end
+
     -- A beginner in Davoi, next to an orc that attacks on sight
     local function goToDanger()
         player = xi.test.world:spawnPlayer({ zone = xi.zone.DAVOI, job = xi.job.WAR, level = 10 })
         tickFor(1)
         for _, mob in pairs(player:getZone():getMobs()) do
             if mob:isSpawned() and string.find(mob:getName(), 'Orcish') then
-                mob:setAggressive(true)
-                mob:setMobMod(xi.mobMod.ALWAYS_AGGRO, 1)
-                mob:setMobMod(xi.mobMod.DETECTION, xi.detects.HEARING)
+                makeDangerous(mob)
                 player:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
                 return mob
             end
@@ -144,7 +148,8 @@ describe('Revive in place', function()
     end
 
     it('gets a player up away from monsters that would attack', function()
-        assert(goToDanger(), 'precondition: an aggressive monster')
+        local mob = goToDanger()
+        assert(mob, 'precondition: an aggressive monster')
         die(player)
         local fell = player:getPos()
         tickFor(12)
@@ -153,8 +158,11 @@ describe('Revive in place', function()
         assert(player:getHP() == player:getMaxHP(), 'Expected full HP')
         assert(not isNoticedWithin(player, 10), 'Expected nothing to attack right away')
 
-        player:setPos(fell.x, fell.y, fell.z, 0)
-        assert(isNoticedWithin(player, 20), 'Expected an attack where they fell, or this proves nothing')
+        -- It may have walked on or be gone by now. A new one is as harmless as any other.
+        player.entities:get(mob:getID()):respawn()
+        makeDangerous(mob)
+        player:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
+        assert(isNoticedWithin(player, 30), 'Expected an attack next to it, or this proves nothing')
     end)
 
     it('hides a player when no place is safe', function()

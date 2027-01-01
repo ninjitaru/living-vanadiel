@@ -91,10 +91,6 @@ describe('Adventurers and skillchains', function()
         end)
     end
 
-    local function inWestRonfaure()
-        meet({ zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273 })
-    end
-
     -- Types it like a real client does
     local function chat(message, kind)
         xi.test.world:skipTime(2)
@@ -108,17 +104,12 @@ describe('Adventurers and skillchains', function()
         return string.find(table.concat(heard, ' '), text, 1, true) ~= nil
     end
 
-    local function expectAnswer(text)
-        assert(tickFor(12, function()
-            return hears(text)
-        end), string.format('Expected "%s", got "%s"', text, table.concat(heard, ' ')))
-    end
-
     before_each(function()
         xi.test.world:setSetting('main.ENABLE_ADVENTURERS', true)
         xi.test.world:setSetting('main.ADVENTURER_LOGOUT_DELAY', 180)
         adventurerId = 0
     end)
+
     after_each(function()
         DeleteAdventurer(adventurerId)
 
@@ -127,6 +118,7 @@ describe('Adventurers and skillchains', function()
             assert(not string.find(line, 'could not think') and not string.find(line, 'could not answer'), line)
         end
     end)
+
     local mob
 
     local function arm(entity, weapon, level)
@@ -161,6 +153,7 @@ describe('Adventurers and skillchains', function()
         mob:respawn()
         mob:setMobLevel(40)
         mob:setUnkillable(true)
+        mob:setAutoAttackEnabled(false)
         mob:setMobMod(xi.mobMod.NO_MOVE, 1)
         adventurer():setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
         player.actions:engage(mob)
@@ -183,16 +176,16 @@ describe('Adventurers and skillchains', function()
         end
 
         stub('xi.adventurers.chains.skillsOf', { linking = linking, all = linking, strongest = linking[1] })
-        local team = {}
+        local people = {}
         for index = 1, 6 do
-            table.insert(team, {
+            table.insert(people, {
                 getID = function()
                     return index
                 end,
             })
         end
 
-        return team
+        return people
     end
 
     -- What a plan adds, and whether the game agrees with each step
@@ -242,8 +235,8 @@ describe('Adventurers and skillchains', function()
     it('plan the order that does the most damage, up to level 4 on the fifth skillchain', function()
         face({ job = xi.job.WAR, level = 30, mine = xi.item.BRONZE_SWORD, theirs = xi.item.BRONZE_SWORD })
         local skills = { xi.weaponskill.TACHI_FUDO, xi.weaponskill.TACHI_KASHA, xi.weaponskill.TACHI_GEKKO, xi.weaponskill.TACHI_KAITEN, xi.weaponskill.SAVAGE_BLADE, xi.weaponskill.SWIFT_BLADE }
-        local team   = dreamTeam(skills)
-        local steps  = chains.plan(team, mob, false)
+        local people = dreamTeam(skills)
+        local steps  = chains.plan(people, mob, false)
         local total  = check(steps)
         local last   = steps[#steps]
         local most   = 0
@@ -259,13 +252,13 @@ describe('Adventurers and skillchains', function()
     it('do the most with ordinary weapon skills too', function()
         face({ job = xi.job.WAR, level = 30, mine = xi.item.BRONZE_SWORD, theirs = xi.item.BRONZE_SWORD })
         local skills = { xi.weaponskill.FAST_BLADE, xi.weaponskill.BURNING_BLADE, xi.weaponskill.RED_LOTUS_BLADE, xi.weaponskill.VORPAL_BLADE, xi.weaponskill.RAGING_AXE, xi.weaponskill.SMASH_AXE }
-        local team   = dreamTeam(skills)
+        local people = dreamTeam(skills)
         local most   = 0
         for _, id in ipairs(skills) do
             most = math.max(most, tryAll(skills, 5, id, 0, 0))
         end
 
-        local total = check(chains.plan(team, mob, false))
+        local total = check(chains.plan(people, mob, false))
         assert(most > 0 and math.abs(total - most) < 0.001, string.format('Expected %.2f, got %.2f', most, total))
     end)
 

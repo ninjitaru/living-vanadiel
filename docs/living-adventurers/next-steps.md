@@ -159,7 +159,7 @@ walking one needs `g++`, so use the Docker image.
 | Tests in `scripts/tests/systems/` | What they check |
 |---|---|
 | `adventurers_gear.lua` (7) | Wearing, choosing and buying gear, fastest way, blocked exits |
-| `adventurers_talk.lua` (20) | Questions, crafting orders, friends, shortcut, staying together, gift by trade, farming |
+| `adventurers_talk.lua` (21) | Questions, crafting orders, friends, shortcut, staying together, gift by trade, farming |
 
 ### Try it in the game
 

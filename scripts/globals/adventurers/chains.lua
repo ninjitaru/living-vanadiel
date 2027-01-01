@@ -120,7 +120,7 @@ end
 -- first step opens.
 -- It looks at every order, but a skillchain of the same type with the same people left is only worked out once.
 chains.plan = function(fighters, target, withCaster, start)
-    local known  = {}
+    local solved = {}
     local worths = {}
 
     local function worth(fighter, skill, type, level, count)
@@ -136,8 +136,8 @@ chains.plan = function(fighters, target, withCaster, start)
 
     local function best(used, state)
         local key = string.format('%u %s %u', used, state.type or state.opener and string.format('after %u', state.opener) or 'open', state.count)
-        if known[key] then
-            return known[key]
+        if solved[key] then
+            return solved[key]
         end
 
         local found = { score = 0 }
@@ -164,7 +164,7 @@ chains.plan = function(fighters, target, withCaster, start)
             end
         end
 
-        known[key] = found
+        solved[key] = found
         return found
     end
 

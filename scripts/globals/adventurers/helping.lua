@@ -157,7 +157,11 @@ local function gather(adventurer, mind, player, quest, itemId, count)
     -- Hunting is what they can do together
     local ways = gear.ways(player, itemId)
     for _, way in ipairs(ways) do
-        if way.kind == 'drop' and not way.notorious and way.highest <= player:getMainLvl() + 3 then
+        if
+            way.kind == 'drop' and
+            not way.notorious and
+            way.highest <= player:getMainLvl() + 3
+        then
             talk.speak(mind, string.format('First we need %s.', crafting.listItems({ { itemId, lacking } })))
             talk.startFarming(mind, player, { item = itemId, way = way, count = count })
             return false
@@ -295,7 +299,10 @@ local function findNeed(adventurer, mind)
     for _, slot in ipairs(gear.slots) do
         for _, upgrade in ipairs(gear.upgradesFor(adventurer, slot)) do
             for _, way in ipairs(upgrade.ways) do
-                if way.kind == 'quest' and work.effortOf(adventurer, mind, way, upgrade.item) then
+                if
+                    way.kind == 'quest' and
+                    work.effortOf(adventurer, mind, way, upgrade.item)
+                then
                     for number, itemId in ipairs(way.trades) do
                         local count = way.counts[number] or 1
                         local prey  = gear.spare(adventurer, itemId) < count and gear.easiestWay(adventurer, itemId)
