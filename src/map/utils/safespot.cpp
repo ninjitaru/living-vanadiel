@@ -39,7 +39,7 @@
 namespace
 {
 
-constexpr float kElbowRoom = 10.0f; // Yalms further than a monster notices, because they walk around
+constexpr float kElbowRoom = 15.0f; // Yalms further than a monster notices, because they walk around
 constexpr uint8 kTries     = 16;    // places to look at in each circle
 
 // Yalms to go at most, nearest first
@@ -79,7 +79,9 @@ auto findDangers(const CCharEntity* PChar) -> std::vector<Danger>
             if (attacks && PMob->PInstance == PChar->PInstance && PMob->allegiance == xi::Allegiance::Mob && PMob->PMaster == nullptr &&
                 PMob->PAI->IsSpawned() && PMob->isAlive() && !PMob->PAI->IsEngaged() && mobutils::IsAggroLevel(PMob, PChar->GetMLevel()))
             {
+                // After a fight they walk back to their own place
                 dangers.push_back({ PMob->loc.p, noticesFrom(PMob) });
+                dangers.push_back({ PMob->m_SpawnPoint, noticesFrom(PMob) });
             }
         });
 

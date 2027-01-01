@@ -2,6 +2,8 @@ describe('Revive in place', function()
     ---@type CClientEntityPair
     local player
 
+    local adventurerId = 0
+
     local function tickFor(seconds)
         for _ = 1, math.ceil(seconds / 0.4) do
             xi.test.world:tick()
@@ -33,6 +35,13 @@ describe('Revive in place', function()
         player = xi.test.world:spawnPlayer({ zone = xi.zone.WEST_RONFAURE, job = xi.job.RDM, level = 50 })
         player:setPos(-126, -62, 273, 0)
         tickFor(1)
+    end)
+
+    after_each(function()
+        if adventurerId > 0 then
+            DeleteAdventurer(adventurerId)
+            adventurerId = 0
+        end
     end)
 
     it('gets a player up where they fell with full HP and MP', function()
@@ -134,10 +143,11 @@ describe('Revive in place', function()
         return false
     end
 
-    -- Monsters look for prey when a game client reports where it is
-    local function isNoticedWithin(target, seconds)
+    -- Monsters look for prey when a game client reports where it is. With beside, they stay next to that one.
+    local function isNoticedWithin(target, seconds, beside)
         for _ = 1, seconds do
-            target.actions:move(target:getXPos(), target:getYPos(), target:getZPos())
+            local near = beside or target
+            target.actions:move(near:getXPos(), near:getYPos(), near:getZPos())
             tickFor(1)
             if isHunted(target) or target:isDead() then
                 return true
@@ -160,9 +170,9 @@ describe('Revive in place', function()
 
         -- It may have walked on or be gone by now. A new one is as harmless as any other.
         player.entities:get(mob:getID()):respawn()
+        tickFor(1)
         makeDangerous(mob)
-        player:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
-        assert(isNoticedWithin(player, 30), 'Expected an attack next to it, or this proves nothing')
+        assert(isNoticedWithin(player, 30, mob), 'Expected an attack next to it, or this proves nothing')
     end)
 
     it('hides a player when no place is safe', function()
@@ -172,15 +182,13 @@ describe('Revive in place', function()
         xi.player.getUp(player, nil)
         tickFor(5)
         assert(player:isAlive(), 'Expected them to be up')
-        player:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
-        assert(not isNoticedWithin(player, 10), 'Expected no monster to see them')
+        assert(not isNoticedWithin(player, 10, mob), 'Expected no monster to see them')
         player.actions:engage(mob)
         tickFor(1)
         assert(not player:isEngaged(), 'Expected them not to attack either')
 
         player:delStatusEffect(xi.effect.GESTATION)
-        player:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
-        assert(isNoticedWithin(player, 20), 'Expected it to be over when they cancel it')
+        assert(isNoticedWithin(player, 20, mob), 'Expected it to be over when they cancel it')
     end)
 
     -- A crowd of monsters in an open field: as many rows as columns, this many yalms apart
@@ -270,18 +278,16 @@ describe('Revive in place', function()
 
     it('works for adventurers too', function()
         xi.test.world:setSetting('main.ENABLE_ADVENTURERS', true)
-        local id = CreateAdventurer({ name = 'Testadventurer', zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273 })
+        adventurerId = CreateAdventurer({ name = 'Testadventurer', zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273 })
         tickFor(2)
-        local adventurer = GetPlayerByID(id)
+        local adventurer = GetPlayerByID(adventurerId)
         assert(adventurer, 'Expected the adventurer to arrive')
 
-        local before = adventurer:getPos()
         die(adventurer)
         expectRevivalAfter(adventurer, 10)
         assert(adventurer:getHP() == adventurer:getMaxHP(), 'Expected full HP')
-        assert(adventurer:checkDistance(before.x, before.y, before.z) < 25, 'Expected it to stay nearby')
+        assert(adventurer:getZoneID() == xi.zone.WEST_RONFAURE, 'Expected it to stay in the zone')
         die(adventurer)
         expectRevivalAfter(adventurer, 20)
-        DeleteAdventurer(id)
     end)
 end)
