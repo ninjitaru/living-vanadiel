@@ -11,10 +11,14 @@ require('scripts/globals/adventurers/chains')
 require('scripts/globals/adventurers/company')
 require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
+require('scripts/globals/adventurers/growth')
 require('scripts/globals/adventurers/helping')
 require('scripts/globals/adventurers/magic')
 require('scripts/globals/adventurers/people')
+require('scripts/globals/adventurers/plays')
 require('scripts/globals/adventurers/roles')
+require('scripts/globals/adventurers/spellbook')
+require('scripts/globals/adventurers/supplies')
 require('scripts/globals/adventurers/tactics')
 require('scripts/globals/adventurers/talk')
 require('scripts/globals/adventurers/travel')
@@ -31,9 +35,13 @@ local chains    = xi.adventurers.chains
 local company   = xi.adventurers.company
 local crafting  = xi.adventurers.crafting
 local gear      = xi.adventurers.gear
+local growth    = xi.adventurers.growth
 local helping   = xi.adventurers.helping
 local magic     = xi.adventurers.magic
+local plays     = xi.adventurers.plays
 local roles     = xi.adventurers.roles
+local spellbook = xi.adventurers.spellbook
+local supplies  = xi.adventurers.supplies
 local tactics   = xi.adventurers.tactics
 local talk      = xi.adventurers.talk
 local travel    = xi.adventurers.travel
@@ -75,18 +83,11 @@ local settings =
     backOffBelow     = 55,  -- Percent of HP at which a fighter stops hitting a monster that came for them
     supportAbove     = 25,  -- Percent of MP below which they only cure and burst
     afterCast        = 2.5, -- Seconds after a spell before the next one
+    detour           = 6,   -- Yalms that a better place in a fight may be further on foot than it looks
+    walkOver         = 6,   -- Seconds to walk over to someone before a song or a roll
+    comfortAtWait    = 92,  -- Percent of HP that healers give everyone before something that hits all
+    growEvery        = 300, -- Seconds before they spend merit and job points again
     talkRange        = 5,   -- Yalms to a shopkeeper or someone to trade with
-}
-
-local jobGear =
-{
-    [xi.job.WAR] = { xi.item.ONION_SWORD,  xi.slot.MAIN  },
-    [xi.job.MNK] = { xi.item.WHITE_BELT,   xi.slot.WAIST },
-    [xi.job.WHM] = { xi.item.ONION_ROD,    xi.slot.MAIN  },
-    [xi.job.BLM] = { xi.item.ONION_STAFF,  xi.slot.MAIN  },
-    [xi.job.RDM] = { xi.item.ONION_DAGGER, xi.slot.MAIN  },
-    [xi.job.THF] = { xi.item.ONION_KNIFE,  xi.slot.MAIN  },
-    [xi.job.PLD] = { xi.item.ONION_SWORD,  xi.slot.MAIN  },
 }
 
 local raceGear =
@@ -101,173 +102,116 @@ local raceGear =
     [xi.race.GALKA   ] = { xi.item.GALKAN_SURCOAT,    xi.item.GALKAN_BRACERS,    xi.item.GALKAN_BRAGUETTE,  xi.item.GALKAN_SANDALS     },
 }
 
--- Best spell first: { spell, level }
+local spell = xi.magic.spell
+
+-- Best first. Who can cast what is up to the server's spell data, see spellbook.lua.
 local cures =
 {
-    [xi.job.WHM] =
-    {
-        { xi.magic.spell.CURE_V,       61 },
-        { xi.magic.spell.CURE_IV,      41 },
-        { xi.magic.spell.CURE_III,     21 },
-        { xi.magic.spell.CURE_II,      11 },
-        { xi.magic.spell.CURE,          1 },
-    },
-
-    [xi.job.RDM] =
-    {
-        { xi.magic.spell.CURE_IV,      48 },
-        { xi.magic.spell.CURE_III,     26 },
-        { xi.magic.spell.CURE_II,      14 },
-        { xi.magic.spell.CURE,          3 },
-    },
-
-    -- From their support job, for when the healers run dry
-    [xi.job.BLM] =
-    {
-        { xi.magic.spell.CURE_III,     42 },
-        { xi.magic.spell.CURE_II,      22 },
-        { xi.magic.spell.CURE,         18 },
-    },
-
-    -- Mostly for themselves
-    [xi.job.PLD] =
-    {
-        { xi.magic.spell.CURE_IV,      55 },
-        { xi.magic.spell.CURE_III,     30 },
-        { xi.magic.spell.CURE_II,      17 },
-        { xi.magic.spell.CURE,          5 },
-    },
+    spell.CURE_VI,
+    spell.CURE_V,
+    spell.CURE_IV,
+    spell.CURE_III,
+    spell.CURE_II,
+    spell.CURE,
 }
 
 -- On everyone around someone
 local partyCures =
 {
-    { xi.magic.spell.CURAGA_III,       51 },
-    { xi.magic.spell.CURAGA_II,        31 },
-    { xi.magic.spell.CURAGA,           16 },
+    spell.CURAGA_V,
+    spell.CURAGA_IV,
+    spell.CURAGA_III,
+    spell.CURAGA_II,
+    spell.CURAGA,
 }
 
 local nukes =
 {
-    [xi.job.BLM] =
-    {
-        { xi.magic.spell.THUNDER_IV,   75 },
-        { xi.magic.spell.BLIZZARD_IV,  74 },
-        { xi.magic.spell.FIRE_IV,      73 },
-        { xi.magic.spell.AERO_IV,      72 },
-        { xi.magic.spell.WATER_IV,     70 },
-        { xi.magic.spell.STONE_IV,     68 },
-        { xi.magic.spell.THUNDER_III,  66 },
-        { xi.magic.spell.BLIZZARD_III, 64 },
-        { xi.magic.spell.FIRE_III,     62 },
-        { xi.magic.spell.AERO_III,     59 },
-        { xi.magic.spell.WATER_III,    55 },
-        { xi.magic.spell.STONE_III,    51 },
-        { xi.magic.spell.THUNDER_II,   46 },
-        { xi.magic.spell.BLIZZARD_II,  42 },
-        { xi.magic.spell.FIRE_II,      38 },
-        { xi.magic.spell.AERO_II,      34 },
-        { xi.magic.spell.WATER_II,     30 },
-        { xi.magic.spell.STONE_II,     26 },
-        { xi.magic.spell.THUNDER,      21 },
-        { xi.magic.spell.BLIZZARD,     17 },
-        { xi.magic.spell.FIRE,         13 },
-        { xi.magic.spell.AERO,          9 },
-        { xi.magic.spell.WATER,         5 },
-        { xi.magic.spell.STONE,         1 },
-    },
+    spell.THUNDER_V,
+    spell.BLIZZARD_V,
+    spell.FIRE_V,
+    spell.AERO_V,
+    spell.WATER_V,
+    spell.STONE_V,
+    spell.THUNDER_IV,
+    spell.BLIZZARD_IV,
+    spell.FIRE_IV,
+    spell.AERO_IV,
+    spell.WATER_IV,
+    spell.STONE_IV,
+    spell.THUNDER_III,
+    spell.BLIZZARD_III,
+    spell.FIRE_III,
+    spell.AERO_III,
+    spell.WATER_III,
+    spell.STONE_III,
+    spell.THUNDER_II,
+    spell.BLIZZARD_II,
+    spell.FIRE_II,
+    spell.AERO_II,
+    spell.WATER_II,
+    spell.STONE_II,
+    spell.THUNDER,
+    spell.BLIZZARD,
+    spell.FIRE,
+    spell.AERO,
+    spell.WATER,
+    spell.STONE,
 }
 
--- What healers add to a skillchain when everyone is well
-local burstSpells =
-{
-    [xi.job.BLM] = nukes[xi.job.BLM],
-    [xi.job.WHM] =
-    {
-        { xi.magic.spell.BANISH_III,   65 },
-        { xi.magic.spell.HOLY,         50 },
-        { xi.magic.spell.BANISH_II,    30 },
-        { xi.magic.spell.BANISH,        5 },
-    },
+-- What a white mage adds to a skillchain when everyone is well
+local holySpells = { spell.BANISH_III, spell.HOLY_II, spell.HOLY, spell.BANISH_II, spell.BANISH }
 
-    [xi.job.RDM] =
-    {
-        { xi.magic.spell.THUNDER_III,  75 },
-        { xi.magic.spell.BLIZZARD_III, 73 },
-        { xi.magic.spell.FIRE_III,     71 },
-        { xi.magic.spell.AERO_III,     69 },
-        { xi.magic.spell.WATER_III,    67 },
-        { xi.magic.spell.STONE_III,    65 },
-        { xi.magic.spell.THUNDER_II,   60 },
-        { xi.magic.spell.BLIZZARD_II,  55 },
-        { xi.magic.spell.FIRE_II,      50 },
-        { xi.magic.spell.AERO_II,      45 },
-        { xi.magic.spell.WATER_II,     40 },
-        { xi.magic.spell.STONE_II,     35 },
-        { xi.magic.spell.THUNDER,      29 },
-        { xi.magic.spell.BLIZZARD,     24 },
-        { xi.magic.spell.FIRE,         19 },
-        { xi.magic.spell.AERO,         14 },
-        { xi.magic.spell.WATER,         9 },
-        { xi.magic.spell.STONE,         4 },
-    },
-}
+local function burstSpellsOf(adventurer)
+    local job = adventurer:getMainJob()
+    if job == xi.job.WHM then
+        return holySpells
+    end
+
+    return (roles.isNuker[job] or job == xi.job.RDM) and nukes or nil
+end
 
 -----------------------------------
 -- Getting ready
 -----------------------------------
 
--- One-handed weapons fit both hands, so those need the slot
-local function wear(adventurer, itemId, slot)
-    if not itemId then
-        return
-    end
-
-    if not adventurer:hasItem(itemId) then
-        adventurer:addItem({ id = itemId, silent = true })
-    end
-
-    adventurer:equipItem(itemId, nil, slot)
-end
-
--- Learns what its level allows. Players buy these as scrolls.
-local function learn(adventurer, spells)
-    for _, entry in ipairs(spells or {}) do
-        if
-            adventurer:getMainLvl() >= entry[2] and
-            not adventurer:hasSpell(entry[1])
-        then
-            adventurer:addSpell(entry[1], { silentLog = true })
-        end
-    end
-end
-
 local function prepare(adventurer, mind)
     local job   = adventurer:getMainJob()
     local level = adventurer:getMainLvl()
-    if mind.readyJob == job and mind.readyLevel == level then
+
+    -- It stays as it is in the middle of a fight
+    local support = roles.chooseSupport(adventurer, adventurer:getParty())
+    if
+        mind.readyJob == job and
+        mind.readyLevel == level and
+        (mind.readySupport == support or adventurer:isEngaged())
+    then
         return
     end
 
     if mind.readyJob ~= job then
         for _, itemId in ipairs(raceGear[adventurer:getRace()] or {}) do
-            wear(adventurer, itemId)
+            supplies.wear(adventurer, itemId)
         end
 
-        wear(adventurer, unpack(jobGear[job] or {}))
+        supplies.firstGear(adventurer)
     end
 
-    roles.supportJob(adventurer)
+    roles.supportJob(adventurer, support)
     gear.wearBest(adventurer)
-    learn(adventurer, cures[job])
-    learn(adventurer, burstSpells[job])
-    learn(adventurer, job == xi.job.WHM and partyCures or nil)
+    supplies.check(adventurer)
+    for _, list in ipairs({ cures, partyCures, nukes, holySpells }) do
+        spellbook.learn(adventurer, list)
+    end
+
     magic.learn(adventurer)
+    plays.learn(adventurer)
     travel.learn(adventurer)
     crafting.learnRanks(adventurer)
 
-    mind.readyJob   = job
-    mind.readyLevel = level
+    mind.readyJob     = job
+    mind.readyLevel   = level
+    mind.readySupport = support
 end
 
 -----------------------------------
@@ -317,7 +261,7 @@ local function levelIn(adventurer, job, companion)
     local level = adventurer:getJobLevel(job)
     if companion then
         local highest = 0
-        for other = xi.job.WAR, xi.job.THF do
+        for other = xi.job.WAR, xi.job.RUN do
             highest = math.max(highest, adventurer:getJobLevel(other))
         end
 
@@ -334,13 +278,13 @@ xi.adventurers.chooseJob = function(adventurer, mind, companion)
     local role    = companion and roles.missing(adventurer, companion) or nil
     local bestScore
 
-    for job = xi.job.WAR, xi.job.PLD do
+    for job = xi.job.WAR, xi.job.RUN do
         local score = 0
         local level = levelIn(adventurer, job, companion)
-        local fits  = roles.has(job, role, level)
+        local fit   = roles.fit(job, role, level)
 
-        -- Nobody is a paladin for fun
-        if job == xi.job.PLD and job ~= current and not fits then
+        local isOpen = roles.isOpen(job, math.max(level, adventurer:getMainLvl()), mind)
+        if job ~= current and not isOpen then
             score = score - 2000
         end
 
@@ -361,9 +305,8 @@ xi.adventurers.chooseJob = function(adventurer, mind, companion)
             end
 
             score = score - math.max(gap, 0) * 4
-            if fits then
-                -- White mages cure from level 1, red mages from 3
-                score = score + 40 + (job == xi.job.WHM and 4 or 0)
+            if fit > 0 then
+                score = score + 40 + fit
             end
         elseif
             job == mind.secondJob and
@@ -398,7 +341,7 @@ local function changeJobIfUseful(adventurer, mind, companion)
         adventurer:unlockJob(job)
     end
 
-    AdventurerBody.changeJob(adventurer:getID(), job)
+    AdventurerBody.changeJob(adventurer:getID(), job, 0)
     if adventurer:getMainJob() ~= job then
         return false
     end
@@ -412,6 +355,7 @@ local function changeJobIfUseful(adventurer, mind, companion)
     prepare(adventurer, mind)
     if companion then
         gear.borrow(adventurer)
+        supplies.check(adventurer)
         mind.borrowedAt = level
         say(adventurer, mind, 'We could use a different job here. Give me a second... there we go!', 'Changed jobs. Ready.')
     end
@@ -423,33 +367,27 @@ end
 -- Fighting
 -----------------------------------
 
-local function bestSpell(adventurer, spells)
-    for _, entry in ipairs(spells or {}) do
-        if
-            adventurer:getMainLvl() >= entry[2] and
-            adventurer:hasSpell(entry[1]) and
-            adventurer:getMP() >= (GetSpell(entry[1]) and GetSpell(entry[1]):getMPCost() or 0) and
-            not adventurer:hasRecast(xi.recast.MAGIC, entry[1])
-        then
-            return entry[1]
-        end
+-- For a moment after a spell the server refuses everything else, and a try in that time is lost
+local function isLocked(adventurer, mind)
+    if adventurer:getCurrentAction() == xi.action.category.MAGIC_CASTING then
+        mind.isCasting = true
+        return true
+    elseif mind.isCasting then
+        mind.isCasting  = false
+        mind.lockedTill = mind.now + settings.afterCast
     end
+
+    return mind.now < (mind.lockedTill or 0)
 end
 
 local function cast(adventurer, mind, target, spells, wait)
-    if
-        mind.now < (mind.nextCast or 0) or
-        adventurer:hasStatusEffect(xi.effect.SILENCE)
-    then
+    local isReady = mind.now >= (mind.nextCast or 0) and not isLocked(adventurer, mind)
+    local found   = isReady and spellbook.ready(adventurer, spells, true)
+    if not found then
         return false
     end
 
-    local spell = bestSpell(adventurer, spells)
-    if not spell then
-        return false
-    end
-
-    AdventurerBody.cast(adventurer:getID(), target, spell)
+    AdventurerBody.cast(adventurer:getID(), target, found)
     mind.nextCast = mind.now + wait
     return true
 end
@@ -457,20 +395,21 @@ end
 -- HP that a cure gives back, about
 local cureSizes =
 {
-    [xi.magic.spell.CURE    ] = 30,
-    [xi.magic.spell.CURE_II ] = 90,
-    [xi.magic.spell.CURE_III] = 190,
-    [xi.magic.spell.CURE_IV ] = 400,
-    [xi.magic.spell.CURE_V  ] = 650,
+    [spell.CURE    ] = 30,
+    [spell.CURE_II ] = 90,
+    [spell.CURE_III] = 190,
+    [spell.CURE_IV ] = 400,
+    [spell.CURE_V  ] = 650,
+    [spell.CURE_VI ] = 900,
 }
 
 -- The strongest in an emergency. Otherwise one that is not mostly wasted.
 local function cure(adventurer, mind, member, isUrgent)
     local missing = member:getMaxHP() - member:getHP()
     local fitting = {}
-    for _, entry in ipairs(cures[adventurer:getMainJob()]) do
-        if isUrgent or cureSizes[entry[1]] <= missing * 1.1 then
-            table.insert(fitting, entry)
+    for _, spellId in ipairs(cures) do
+        if isUrgent or cureSizes[spellId] <= missing * 1.1 then
+            table.insert(fitting, spellId)
         end
     end
 
@@ -519,24 +458,18 @@ local function cureAsTank(adventurer, mind, battle)
     return false
 end
 
--- Healers always. A black mage steps in once they have little MP left.
+-- Healers always. Others who can cure step in once those have little MP left, or when there are none.
 local function isHealing(adventurer, battle)
-    local job = adventurer:getMainJob()
-    if job == xi.job.BLM then
-        return battle ~= nil and
-            adventurer:getSubJob() == xi.job.WHM and
-            tactics.areHealersBelow(battle, roles.isHealer, settings.reserveBelow)
-    end
-
-    return roles.isHealer[job] == true
+    return roles.isHealer[adventurer:getMainJob()] == true or
+        not battle or
+        tactics.areHealersBelow(battle, roles.isHealer, settings.reserveBelow)
 end
 
 -- Cures whoever is worst off. Kind ones step in earlier. In a fight it depends on how that goes.
-local function cureSomeone(adventurer, mind, companion, battle)
-    local job = adventurer:getMainJob()
-    if not cures[job] then
+local function cureSomeone(adventurer, mind, companion, battle, wanted)
+    if adventurer:getMP() == 0 or not spellbook.ready(adventurer, cures, true) then
         return false
-    elseif job == xi.job.PLD then
+    elseif adventurer:getMainJob() == xi.job.PLD then
         return cureAsTank(adventurer, mind, battle)
     elseif not isHealing(adventurer, battle) then
         return false
@@ -544,7 +477,7 @@ local function cureSomeone(adventurer, mind, companion, battle)
         return true
     end
 
-    local comfort = 45 + mind.kindness * 0.3
+    local comfort = wanted or 45 + mind.kindness * 0.3
     if battle then
         local hurt, isUrgent = tactics.chooseCure(battle, adventurer, comfort, 20, mind.now)
         if hurt and cure(adventurer, mind, hurt, isUrgent) then
@@ -582,16 +515,15 @@ end
 
 -- A spell of the skillchain's element that lands in time, or nil. Healers keep enough MP to cure, unless it ends the fight.
 local function chooseBurst(adventurer, mind, target, battle)
-    local job    = adventurer:getMainJob()
-    local spells = burstSpells[job]
+    local spells = burstSpellsOf(adventurer)
     if not spells or mind.now < (mind.nextBurst or 0) then
         return nil
     end
 
-    local spell   = chains.findBurst(adventurer, mind, target, spells, battle)
-    local isSaver = roles.isHealer[job] and adventurer:getMPP() < settings.healerReserve
+    local found   = chains.findBurst(adventurer, mind, target, spells, battle)
+    local isSaver = roles.isHealer[adventurer:getMainJob()] and adventurer:getMPP() < settings.healerReserve
     local isLast  = battle.finisher and battle.finisher.who == adventurer:getID() and battle.finisher.till > mind.now
-    return (isLast or not isSaver) and spell or nil
+    return (isLast or not isSaver) and found or nil
 end
 
 local function isResting(adventurer)
@@ -604,9 +536,9 @@ local function standUp(adventurer)
     end
 end
 
-local function castOn(adventurer, mind, target, spell)
-    AdventurerBody.cast(adventurer:getID(), target, spell)
-    mind.nextCast = mind.now + GetSpell(spell):getCastTime() / 1000 + settings.afterCast
+local function castOn(adventurer, mind, target, spellId)
+    AdventurerBody.cast(adventurer:getID(), target, spellId)
+    mind.nextCast = mind.now + GetSpell(spellId):getCastTime() / 1000 + settings.afterCast
 end
 
 -- How far someone stands from the middle of what the monster looks at, in radians. It always turns to whom it attacks.
@@ -622,16 +554,40 @@ local function turnFromFront(target, x, z)
     return turn > math.pi and 2 * math.pi - turn or turn
 end
 
+-- Whether it can walk there without a long way around
+local function isCloseBy(adventurer, spot)
+    local walk = AdventurerBody.walkLength(adventurer:getID(), spot.x, spot.y, spot.z)
+    if walk < 0 then
+        -- Nothing is known from a place that is not on the map for walking, and there it should not stay
+        return not adventurer:getZone():isNavigablePoint({ x = adventurer:getXPos(), y = adventurer:getYPos(), z = adventurer:getZPos() })
+    end
+
+    return walk < adventurer:checkDistance(spot) * 1.5 + settings.detour
+end
+
 -- A breath hits everyone in front of the monster, so only the one it attacks stays there. The other fighters go behind it.
+-- Whoever shoots also needs to see it. Hitting works from behind a rock, shooting does not.
+local function lacksView(adventurer, target)
+    return supplies.canShoot(adventurer) and not adventurer:canSee(target)
+end
+
+local function isWellPlaced(adventurer, target, prey, tank)
+    if lacksView(adventurer, target) then
+        return false
+    end
+
+    return not tank or
+        prey:getID() == adventurer:getID() or
+        tank:getID() == adventurer:getID() or
+        turnFromFront(target, adventurer:getXPos(), adventurer:getZPos()) > settings.frontAngle
+end
+
 local function takePlace(adventurer, mind, target, tank)
     local prey = target:getTarget()
     if
         mind.now < (mind.nextPlace or 0) or
-        not tank or
         not prey or
-        prey:getID() == adventurer:getID() or
-        tank:getID() == adventurer:getID() or
-        turnFromFront(target, adventurer:getXPos(), adventurer:getZPos()) > settings.frontAngle
+        isWellPlaced(adventurer, target, prey, tank)
     then
         return
     end
@@ -650,7 +606,7 @@ local function takePlace(adventurer, mind, target, tank)
         local turn  = turns[(mind.placeTry + index) % #turns + 1]
         local angle = front + turn * side
         local spot  = { x = target:getXPos() + math.cos(angle) * away, y = target:getYPos(), z = target:getZPos() + math.sin(angle) * away }
-        if zone:isNavigablePoint(spot) then
+        if zone:isNavigablePoint(spot) and isCloseBy(adventurer, spot) then
             AdventurerBody.fightFrom(adventurer:getID(), spot.x, spot.y, spot.z)
             return
         end
@@ -698,7 +654,8 @@ local function keepAway(adventurer, mind, target, tank)
             if
                 (not tank or tank:checkDistance(spot) < settings.backFar - 1) and
                 (isSafe or turnFromFront(target, spot.x, spot.z) > settings.frontAngle) and
-                zone:isNavigablePoint(spot)
+                zone:isNavigablePoint(spot) and
+                isCloseBy(adventurer, spot)
             then
                 mind.standsBack = true
                 standUp(adventurer)
@@ -719,14 +676,14 @@ local function raiseBarrier(adventurer, mind, battle)
         return false
     end
 
-    local spell = magic.chooseBarrier(adventurer, battle, mind.now)
-    if not spell then
+    local barrier = magic.chooseBarrier(adventurer, battle, mind.now)
+    if not barrier then
         return false
     end
 
     standUp(adventurer)
     if adventurer:checkDistance(battle.tank) < 7 then
-        castOn(adventurer, mind, adventurer, spell)
+        castOn(adventurer, mind, adventurer, barrier)
     else
         mind.standsBack = false
         AdventurerBody.travel(adventurer:getID(), battle.tank:getXPos(), battle.tank:getYPos(), battle.tank:getZPos())
@@ -750,6 +707,7 @@ local function staysDown(adventurer, mind, target, battle)
         isNeeded or
         canBurst or
         (tactics.isBadCast(battle, target) and magic.chooseStun(adventurer, target) ~= nil) or
+        plays.canCalm(adventurer, { target = target, fight = battle }) or
         isHunted(adventurer, target) or
         adventurer:getMPP() >= 90 or
         tactics.isRace(battle, roles.isHealer)
@@ -782,22 +740,28 @@ local function wouldPullIt(adventurer, target, battle, now)
         return true
     end
 
-    local spell = bestSpell(adventurer, nukes[adventurer:getMainJob()])
-    return spell ~= nil and roles.anger(adventurer, target, battle.tank, tactics.spellDamage(adventurer, target, GetSpell(spell))) > settings.nukesBelow
+    local found = spellbook.ready(adventurer, nukes, true)
+    return found ~= nil and roles.anger(adventurer, target, battle.tank, tactics.spellDamage(adventurer, target, GetSpell(found))) > settings.nukesBelow
 end
 
 -- Everything besides cures and damage. Healers keep what they need to cure. Returns whether it cast something.
 local function supportParty(adventurer, mind, target, battle)
     local lasts = battle.hp / tactics.pace(battle)
-    local spell, who = magic.chooseRemedy(adventurer, battle, mind.now)
-    if spell then
-        castOn(adventurer, mind, who, spell)
+    local found, who = magic.chooseRemedy(adventurer, battle, mind.now)
+    if found then
+        castOn(adventurer, mind, who, found)
         return true
     end
 
     local flash = battle.tank and battle.tank:getID() == adventurer:getID() and magic.chooseFlash(adventurer)
     if flash then
         castOn(adventurer, mind, target, flash)
+        return true
+    end
+
+    local own = magic.chooseOwn(adventurer, battle, lasts, isHunted(adventurer, target))
+    if own then
+        castOn(adventurer, mind, adventurer, own)
         return true
     end
 
@@ -808,23 +772,40 @@ local function supportParty(adventurer, mind, target, battle)
         return false
     end
 
-    spell = magic.chooseWeakening(adventurer, target, battle, lasts, mind.now)
-    if spell then
-        castOn(adventurer, mind, target, spell)
+    found = magic.chooseWeakening(adventurer, target, battle, lasts, mind.now)
+    if found then
+        castOn(adventurer, mind, target, found)
         return true
     end
 
-    spell, who = magic.chooseSupport(adventurer, battle, lasts, mind.now)
-    if spell then
-        castOn(adventurer, mind, who, spell)
+    found, who = magic.chooseSupport(adventurer, battle, lasts, mind.now)
+    if found then
+        castOn(adventurer, mind, who, found)
         return true
     end
 
     return false
 end
 
+-- A healer among several, with MP to spare
+local function isSpare(adventurer, battle)
+    if adventurer:getMPP() < settings.nukesOftenAt then
+        return false
+    end
+
+    for _, member in ipairs(battle.list) do
+        local isHealer = roles.isHealer[member:getMainJob()]
+        if isHealer and member:getID() ~= adventurer:getID() then
+            return true
+        end
+    end
+
+    return false
+end
+
 local function attackWithMagic(adventurer, mind, target, battle)
-    if arena.stopsMagic(target) then
+    local job = adventurer:getMainJob()
+    if arena.stopsMagic(target) or arena.savesMagic(target) then
         return
     end
 
@@ -837,11 +818,16 @@ local function attackWithMagic(adventurer, mind, target, battle)
     -- MP that is left when the fight ends was no use to anyone, so with plenty of it there is no long wait for a burst
     local isRace    = tactics.isRace(battle, roles.isHealer)
     local hasPlenty = adventurer:getMPP() > settings.nukesOftenAt
+    local isNeeded = roles.isHealer[job] and not isRace and not isSpare(adventurer, battle)
+    if isNeeded or not roles.isNuker[job] then
+        return
+    end
+
     if
         isRace or
         (not chains.isComing(target, battle, hasPlenty and settings.burstWait or nil) and not isHunted(adventurer, target) and not wouldPullIt(adventurer, target, battle, mind.now))
     then
-        cast(adventurer, mind, target, nukes[adventurer:getMainJob()], (isRace or hasPlenty) and 6 or 12)
+        cast(adventurer, mind, target, nukes, (isRace or hasPlenty) and 6 or 12)
     end
 end
 
@@ -866,9 +852,109 @@ local function backsOff(adventurer, mind, target, battle)
     return true
 end
 
+-- Stops hitting it until everyone is ready for what comes
+local function holdBack(adventurer, mind, target, battle)
+    if adventurer:isEngaged() then
+        AdventurerBody.disengage(adventurer:getID())
+    end
+
+    if
+        battle.tank and
+        battle.tank:getID() == adventurer:getID() and
+        mind.now > (mind.warnedTill or 0)
+    then
+        mind.warnedTill = mind.now + 30
+        talk.speak(mind, 'Hold on, stop hitting it! It is about to hurt all of us. Let us heal first.')
+    end
+end
+
 -- Whether it keeps its distance. Two people alone can not do without the blows of either.
 local function staysBack(adventurer, companion)
     return companion ~= nil and companion:getPartySize() >= 3 and roles.isBack[adventurer:getMainJob()] == true
+end
+
+-- Does what its job is for besides cures and damage: songs, rolls, runes, dances, shadows. Returns whether it is busy with it.
+local function play(adventurer, mind, state)
+    local found = plays.choose(adventurer, mind, state)
+    if not found or (found.spell and mind.now < (mind.nextCast or 0)) then
+        return false
+    end
+
+    standUp(adventurer)
+    if plays.reaches(adventurer, found) then
+        mind.goingSince = nil
+    else
+        -- Something may be in the way, so after a while it has to do from here
+        mind.goingSince = mind.goingSince or mind.now
+        if mind.now - mind.goingSince < settings.walkOver then
+            local go        = adventurer:isEngaged() and AdventurerBody.fightFrom or AdventurerBody.travel
+            mind.standsBack = false
+            go(adventurer:getID(), found.near:getXPos(), found.near:getYPos(), found.near:getZPos())
+            return true
+        end
+
+        mind.goingSince = nil
+    end
+
+    plays.note(adventurer, mind, state, found)
+    if found.spell then
+        castOn(adventurer, mind, found.target, found.spell)
+    elseif found.shoots then
+        AdventurerBody.shoot(adventurer:getID(), found.target)
+    else
+        AdventurerBody.ability(adventurer:getID(), found.target, found.ability)
+    end
+
+    return true
+end
+
+local function useAbilities(adventurer, mind, target, battle)
+    local isWaiting = isLocked(adventurer, mind)
+    if not abilities.isFree(adventurer) then
+        return false
+    end
+
+    -- Whoever has something to do right after a spell waits for it, or the next spell would always come first
+    local state = abilities.stateOf(adventurer, target, battle, battle.hp / tactics.pace(battle), mind.now)
+    if isWaiting then
+        local found = plays.choose(adventurer, mind, state)
+        return found ~= nil and (not found.spell or mind.now >= (mind.nextCast or 0))
+    end
+
+    return abilities.use(adventurer, state) or play(adventurer, mind, state)
+end
+
+-- Whether the player can fight it from where they stand, and this one can not
+local function isCutOff(adventurer, companion, target, reach)
+    if companion:checkDistance(target) > reach then
+        return false
+    end
+
+    return adventurer:checkDistance(target) > reach or
+        (lacksView(adventurer, target) and companion:canSee(target))
+end
+
+-- The same in a fight, for someone who has no way to a monster that the player stands next to
+local function getToFight(adventurer, mind, companion, target)
+    local away  = adventurer:checkDistance(target)
+    local reach = target:getMeleeRange(adventurer) + 1
+    local last  = mind.apart
+    if
+        not companion or
+        not isCutOff(adventurer, companion, target, reach) or
+        not last or
+        mind.now - last.seen > 3 or
+        away < last.away - 3
+    then
+        mind.apart = { since = mind.now, seen = mind.now, away = away }
+        return
+    end
+
+    last.seen = mind.now
+    if mind.now - last.since > settings.catchUpAfter then
+        mind.apart = nil
+        adventurer:setPos(companion:getXPos(), companion:getYPos(), companion:getZPos(), companion:getRotPos())
+    end
 end
 
 local function fight(adventurer, mind, companion, target)
@@ -900,24 +986,32 @@ local function fight(adventurer, mind, companion, target)
         return
     end
 
-    if abilities.use(adventurer, mind, target, battle, battle.hp / tactics.pace(battle)) then
+    if useAbilities(adventurer, mind, target, battle) then
         return
     end
 
-    local spell = not arena.stopsMagic(target) and chooseBurst(adventurer, mind, target, battle) or nil
-    if cureSomeone(adventurer, mind, companion, battle) then
+    local waits = arena.shouldWait(target, battle, mind.now, not tactics.isRace(battle, roles.isHealer))
+    local burst = not waits and not arena.stopsMagic(target) and not arena.savesMagic(target) and chooseBurst(adventurer, mind, target, battle) or nil
+    local comfort = waits and settings.comfortAtWait or nil
+    if cureSomeone(adventurer, mind, companion, battle, comfort) then
+        return
+    end
+
+    if waits then
+        holdBack(adventurer, mind, target, battle)
         return
     end
 
     chains.comment(adventurer, mind, companion, target)
-    if spell then
-        castOn(adventurer, mind, target, spell)
+    if burst then
+        castOn(adventurer, mind, target, burst)
         mind.nextBurst = mind.nextCast
         return
     end
 
     if adventurer:isEngaged() then
         takePlace(adventurer, mind, target, battle.tank)
+        getToFight(adventurer, mind, companion, target)
     end
 
     if backsOff(adventurer, mind, target, battle) then
@@ -964,7 +1058,7 @@ local function partyTarget(adventurer, companion)
         end
     end
 
-    return AdventurerBody.findAttacker(adventurer:getID(), settings.joinFightWithin)
+    return AdventurerBody.findAttackers(adventurer:getID(), settings.joinFightWithin)[1]
 end
 
 -- Returns whether it is busy resting. Brave ones get up and carry on sooner.
@@ -976,7 +1070,7 @@ local function rest(adventurer, mind)
     end
 
     local tired = adventurer:getHPP() < limit
-    if cures[adventurer:getMainJob()] or nukes[adventurer:getMainJob()] then
+    if roles.usesMagic[adventurer:getMainJob()] then
         tired = tired or adventurer:getMPP() < 30
     end
 
@@ -1254,6 +1348,7 @@ local function followInside(adventurer, mind, companion)
         not mind.leftOutside
     then
         standUp(adventurer)
+        arena.prepare(adventurer, companion)
         adventurer:enterBattlefield()
         if adventurer:getBattlefield() then
             adventurer:setPos(companion:getXPos(), companion:getYPos(), companion:getZPos(), companion:getRotPos())
@@ -1568,7 +1663,7 @@ local function runErrand(adventurer, mind)
         return
     end
 
-    local attacker = AdventurerBody.findAttacker(adventurer:getID(), settings.joinFightWithin)
+    local attacker = AdventurerBody.findAttackers(adventurer:getID(), settings.joinFightWithin)[1]
     if attacker then
         standUp(adventurer)
         adventurer:delStatusEffectSilent(xi.effect.MOUNTED)
@@ -1697,6 +1792,10 @@ xi.adventurers.onThink = function(adventurer, mind, companion)
     syncLevel(adventurer, mind, companion)
     prepare(adventurer, mind)
     talk.speakNext(adventurer, mind)
+    if mind.now > (mind.growAt or 0) and not adventurer:isEngaged() then
+        mind.growAt = mind.now + settings.growEvery
+        growth.grow(adventurer, settings.growEvery / 3600)
+    end
 
     if mind.notes.offer and mind.notes.offer.till < mind.now then
         mind.notes.offer = nil

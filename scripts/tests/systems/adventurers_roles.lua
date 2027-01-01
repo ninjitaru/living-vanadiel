@@ -38,7 +38,13 @@ describe('Adventurers in a party', function()
             end
         end
 
-        error(string.format('Expected someone to be job %u', job))
+        local seen = {}
+        for index, id in ipairs(ids) do
+            local one = GetPlayerByID(id)
+            table.insert(seen, one and string.format('%u: %u/%u fav %u second %u', index, one:getMainJob(), one:getSubJob(), AdventurerBody.mindOf(id).favouriteJob, AdventurerBody.mindOf(id).secondJob) or 'gone')
+        end
+
+        error(string.format('Expected someone to be job %u, there are %s', job, table.concat(seen, ', ')))
     end
 
     -- A monster that is always there, and no others to hunt
@@ -125,17 +131,97 @@ describe('Adventurers in a party', function()
             assert(GetPlayerByID(id):getSubLvl() == 15, string.format('Expected a support job at half the level, got %u', GetPlayerByID(id):getSubLvl()))
         end
 
-        assert(count[xi.job.PLD] == 1, 'Expected one paladin')
-        assert(count[xi.job.BLM] == 1, 'Expected one black mage')
+        local seen = {}
+        for job, number in pairs(count) do
+            table.insert(seen, string.format('%u %s', number, xi.jobName[job][1]))
+        end
+
+        local party = table.concat(seen, ', ')
+        assert(count[xi.job.PLD] == 1, string.format('Expected one paladin. There are %s', party))
+        assert(count[xi.job.BLM] == 1, string.format('Expected one black mage. There are %s', party))
         assert(count[xi.job.WHM] == 1, 'Expected one white mage')
         assert(count[xi.job.RDM] == 1, 'Expected one red mage')
         local paladin = byJob(xi.job.PLD)
         assert(roles.tankOf(player:getParty()):getID() == paladin:getID(), 'Expected the paladin to take the hits')
     end)
 
+    it('are of every kind, with everything a party needs in each nation', function()
+        local people = xi.adventurers.people
+        local near   = {}
+        for _, person in ipairs(people.special) do
+            local nation = person[11]
+            near[nation] = near[nation] or {}
+            for _, place in ipairs({ 'healer', 'tank', 'backer', 'damage' }) do
+                if roles.fit(person[5], place, 30) >= 2 then
+                    near[nation][place] = (near[nation][place] or 0) + 1
+                end
+            end
+        end
+
+        for nation = xi.nation.SANDORIA, xi.nation.WINDURST do
+            for _, place in ipairs({ 'healer', 'tank', 'backer', 'damage' }) do
+                assert((near[nation][place] or 0) >= 1, string.format('Expected nation %u to have someone for the place of %s', nation, place))
+            end
+        end
+
+        -- Whoever comes next fills the biggest gap
+        player = xi.test.world:spawnPlayer({ zone = xi.zone.JUGNER_FOREST, job = xi.job.WAR, level = 30 })
+        for index = 1, 23 do
+            local before = AdventurerBody.favourites()
+            local least  = math.huge
+            for job = xi.job.WAR, xi.job.RUN do
+                least = math.min(least, before[job])
+            end
+
+            local job = people.rarestJob()
+            assert(before[job] == least, string.format('Expected a rare job, got %u', job))
+            table.insert(ids, CreateAdventurer({ name = string.format('Rare%s', string.char(96 + index)), job = job, secondJob = roles.bestSupport(job), race = 1, level = 10, zone = xi.zone.SELBINA, x = 0, y = 0, z = 0 }))
+        end
+
+        local after = AdventurerBody.favourites()
+        for job = xi.job.WAR, xi.job.RUN do
+            assert(after[job] >= 1, string.format('Expected someone who likes job %u', job))
+        end
+    end)
+
+    it('choose a support job that fits the party and their level', function()
+        player = xi.test.world:spawnPlayer({ zone = xi.zone.JUGNER_FOREST, job = xi.job.WAR, level = 60 })
+        local function someone(id, job, level)
+            return
+            {
+                getID = function()
+                    return id
+                end,
+
+                getMainJob = function()
+                    return job
+                end,
+
+                getMainLvl = function()
+                    return level
+                end,
+            }
+        end
+
+        local warrior = someone(1, xi.job.WAR, 60)
+        local paladin = someone(2, xi.job.PLD, 60)
+        local white   = someone(3, xi.job.WHM, 60)
+        local mage    = someone(4, xi.job.BLM, 80)
+        assert(roles.chooseSupport(warrior, { warrior, white }) == xi.job.NIN, 'Expected shadows when nobody else takes the hits')
+        assert(roles.chooseSupport(warrior, { warrior, white, paladin }) == xi.job.SAM, 'Expected a samurai behind a paladin')
+        assert(roles.chooseSupport(mage, { mage, white }) == xi.job.SCH, 'Expected a scholar next to a healer')
+        assert(roles.chooseSupport(mage, { mage, warrior }) == xi.job.WHM, 'Expected cures when nobody else has them')
+        for job = xi.job.WAR, xi.job.RUN do
+            for level = 1, 99 do
+                local support = roles.chooseSupport(someone(1, job, level), {})
+                assert(support and support ~= job, string.format('Expected a support job for job %u', job))
+            end
+        end
+    end)
+
     it('keep the monster on the one in front, the mages away from it and the fighters out of its breath', function()
         meetMonster(30, xi.zone.ROLANBERRY_FIELDS, 'Ochu')
-        gather({ xi.job.WHM, xi.job.WAR, xi.job.BLM, xi.job.RDM, xi.job.WAR }, 30)
+        gather({ xi.job.WHM, xi.job.PLD, xi.job.BRD, xi.job.RDM, xi.job.WAR }, 30)
         mob:setUnkillable(true)
         for _, member in pairs(player:getParty()) do
             member:capAllSkills()
@@ -218,6 +304,21 @@ describe('Adventurers in a party', function()
         end)
     end)
 
+    it('wake each other up, and ward off what happened once', function()
+        meetMonster(75, xi.zone.JUGNER_FOREST, 'Fraelissa')
+        gather({ xi.job.WHM, xi.job.PLD }, 75)
+        local white   = byJob(xi.job.WHM)
+        local paladin = byJob(xi.job.PLD)
+        local fight   = fightOf(paladin)
+        fight.list    = { paladin, white }
+        paladin:setPos(white:getXPos(), white:getYPos(), white:getZPos(), 0)
+        paladin:addStatusEffect(xi.effect.SLEEP_I, { power = 1, duration = 60, origin = mob })
+        local cure, who = magic.chooseRemedy(white, fight, 100)
+        assert(cure == xi.magic.spell.CURE and who:getID() == paladin:getID(), 'Expected a cure to wake the paladin')
+        assert(magic.chooseBarrier(white, fight, 100) == xi.magic.spell.BARSLEEPRA, 'Expected something against sleep')
+        paladin:delStatusEffectSilent(xi.effect.SLEEP_I)
+    end)
+
     it('fight side by side when there are only two', function()
         meetMonster(30, xi.zone.JUGNER_FOREST, 'Fraelissa')
         gather({ xi.job.WHM }, 30)
@@ -234,7 +335,7 @@ describe('Adventurers in a party', function()
         gather({ xi.job.WHM, xi.job.WAR }, 50)
         local white   = byJob(xi.job.WHM)
         local paladin = GetPlayerByID(ids[2])
-        AdventurerBody.changeJob(ids[2], xi.job.PLD)
+        AdventurerBody.changeJob(ids[2], xi.job.PLD, 0)
         local fight = fightOf(paladin)
         white:setMP(white:getMaxMP())
         assert(magic.chooseRemedy(white, fight, 1, true) == nil, 'precondition: nothing to cure')

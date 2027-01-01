@@ -2,13 +2,15 @@
 -- Magic that helps the party: protection, speed, cures for ailments, and spells that weaken the monster.
 -----------------------------------
 require('scripts/globals/adventurers/roles')
+require('scripts/globals/adventurers/spellbook')
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
 xi.adventurers.magic = xi.adventurers.magic or {}
 
-local magic = xi.adventurers.magic
-local roles = xi.adventurers.roles
+local magic     = xi.adventurers.magic
+local roles     = xi.adventurers.roles
+local spellbook = xi.adventurers.spellbook
 
 local spell     = xi.magic.spell
 local effect    = xi.effect
@@ -16,9 +18,10 @@ local areaRange = 9    -- Yalms that a spell on the whole party reaches
 local castRange = 20
 local triesEach = 2    -- Before they accept that a monster resists something
 local worthIt   = 20   -- Seconds a fight must still take for a spell that weakens
+local isHard    = 60   -- The same for those that only a strong monster deserves
 
 -----------------------------------
--- What there is. Best first: { spell, { [job] = level } }
+-- What there is, best first. Who can cast it at which level is in the spell data.
 -----------------------------------
 
 -- On everyone at once, before a fight
@@ -28,20 +31,22 @@ local shields =
         effect = effect.PROTECT,
         spells =
         {
-            { spell.PROTECTRA_IV,  { [xi.job.WHM] = 63 } },
-            { spell.PROTECTRA_III, { [xi.job.WHM] = 47 } },
-            { spell.PROTECTRA_II,  { [xi.job.WHM] = 27 } },
-            { spell.PROTECTRA,     { [xi.job.WHM] = 7  } },
+            spell.PROTECTRA_V,
+            spell.PROTECTRA_IV,
+            spell.PROTECTRA_III,
+            spell.PROTECTRA_II,
+            spell.PROTECTRA,
         },
     },
     {
         effect = effect.SHELL,
         spells =
         {
-            { spell.SHELLRA_IV,    { [xi.job.WHM] = 68 } },
-            { spell.SHELLRA_III,   { [xi.job.WHM] = 57 } },
-            { spell.SHELLRA_II,    { [xi.job.WHM] = 37 } },
-            { spell.SHELLRA,       { [xi.job.WHM] = 17 } },
+            spell.SHELLRA_V,
+            spell.SHELLRA_IV,
+            spell.SHELLRA_III,
+            spell.SHELLRA_II,
+            spell.SHELLRA,
         },
     },
 }
@@ -53,20 +58,22 @@ local singleShields =
         effect = effect.PROTECT,
         spells =
         {
-            { spell.PROTECT_IV,  { [xi.job.WHM] = 63, [xi.job.RDM] = 63 } },
-            { spell.PROTECT_III, { [xi.job.WHM] = 47, [xi.job.RDM] = 47 } },
-            { spell.PROTECT_II,  { [xi.job.WHM] = 27, [xi.job.RDM] = 27 } },
-            { spell.PROTECT,     { [xi.job.WHM] = 7,  [xi.job.RDM] = 7  } },
+            spell.PROTECT_V,
+            spell.PROTECT_IV,
+            spell.PROTECT_III,
+            spell.PROTECT_II,
+            spell.PROTECT,
         },
     },
     {
         effect = effect.SHELL,
         spells =
         {
-            { spell.SHELL_IV,    { [xi.job.WHM] = 68, [xi.job.RDM] = 68 } },
-            { spell.SHELL_III,   { [xi.job.WHM] = 57, [xi.job.RDM] = 57 } },
-            { spell.SHELL_II,    { [xi.job.WHM] = 37, [xi.job.RDM] = 37 } },
-            { spell.SHELL,       { [xi.job.WHM] = 17, [xi.job.RDM] = 17 } },
+            spell.SHELL_V,
+            spell.SHELL_IV,
+            spell.SHELL_III,
+            spell.SHELL_II,
+            spell.SHELL,
         },
     },
 }
@@ -74,53 +81,86 @@ local singleShields =
 -- On everyone close by, against the element of what a monster casts
 local barriers =
 {
-    [xi.element.FIRE   ] = { effect = effect.BARFIRE,     spells = { { spell.BARFIRA,     { [xi.job.WHM] = 17 } } } },
-    [xi.element.ICE    ] = { effect = effect.BARBLIZZARD, spells = { { spell.BARBLIZZARA, { [xi.job.WHM] = 21 } } } },
-    [xi.element.WIND   ] = { effect = effect.BARAERO,     spells = { { spell.BARAERA,     { [xi.job.WHM] = 13 } } } },
-    [xi.element.EARTH  ] = { effect = effect.BARSTONE,    spells = { { spell.BARSTONRA,   { [xi.job.WHM] = 5  } } } },
-    [xi.element.THUNDER] = { effect = effect.BARTHUNDER,  spells = { { spell.BARTHUNDRA,  { [xi.job.WHM] = 25 } } } },
-    [xi.element.WATER  ] = { effect = effect.BARWATER,    spells = { { spell.BARWATERA,   { [xi.job.WHM] = 9  } } } },
+    [xi.element.FIRE   ] = { effect = effect.BARFIRE,     spells = { spell.BARFIRA } },
+    [xi.element.ICE    ] = { effect = effect.BARBLIZZARD, spells = { spell.BARBLIZZARA } },
+    [xi.element.WIND   ] = { effect = effect.BARAERO,     spells = { spell.BARAERA } },
+    [xi.element.EARTH  ] = { effect = effect.BARSTONE,    spells = { spell.BARSTONRA } },
+    [xi.element.THUNDER] = { effect = effect.BARTHUNDER,  spells = { spell.BARTHUNDRA } },
+    [xi.element.WATER  ] = { effect = effect.BARWATER,    spells = { spell.BARWATERA } },
 }
 
-local stun    = { { spell.STUN,    { [xi.job.BLM] = 45 } } }
-local haste   = { { spell.HASTE,   { [xi.job.WHM] = 40, [xi.job.RDM] = 48 } } }
-local refresh = { { spell.REFRESH, { [xi.job.RDM] = 41 } } }
-local flash   = { { spell.FLASH,   { [xi.job.PLD] = 37 } } }
-local dispel  = { { spell.DISPEL,  { [xi.job.RDM] = 32 } } }
-local aspir   = { { spell.ASPIR,   { [xi.job.BLM] = 25 } } }
+-- The same against what has already hit a friend in this fight
+local wards =
+{
+    [effect.SLEEP_I      ] = { effect = effect.BARSLEEP,    spells = { spell.BARSLEEPRA } },
+    [effect.SLEEP_II     ] = { effect = effect.BARSLEEP,    spells = { spell.BARSLEEPRA } },
+    [effect.LULLABY      ] = { effect = effect.BARSLEEP,    spells = { spell.BARSLEEPRA } },
+    [effect.POISON       ] = { effect = effect.BARPOISON,   spells = { spell.BARPOISONRA } },
+    [effect.PARALYSIS    ] = { effect = effect.BARPARALYZE, spells = { spell.BARPARALYZRA } },
+    [effect.BLINDNESS    ] = { effect = effect.BARBLIND,    spells = { spell.BARBLINDRA } },
+    [effect.SILENCE      ] = { effect = effect.BARSILENCE,  spells = { spell.BARSILENCERA } },
+    [effect.PETRIFICATION] = { effect = effect.BARPETRIFY,  spells = { spell.BARPETRA } },
+    [effect.PLAGUE       ] = { effect = effect.BARVIRUS,    spells = { spell.BARVIRA } },
+    [effect.DISEASE      ] = { effect = effect.BARVIRUS,    spells = { spell.BARVIRA } },
+}
+
+-- For themselves. Those in front want to take less damage, those at the back only need it when a monster comes for them.
+local own =
+{
+    { effect = effect.PHALANX,      forTank = true, spells = { spell.PHALANX } },
+    { effect = effect.ENMITY_BOOST, forTank = true, spells = { spell.CRUSADE } },
+    { effect = effect.STONESKIN,    spells = { spell.STONESKIN } },
+}
+
+local stun    = { spell.STUN }
+local flurry  = { spell.FLURRY_II, spell.FLURRY }
+local phalanx = { spell.PHALANX_II }
+local haste   = { spell.HASTE_II, spell.HASTE }
+local refresh = { spell.REFRESH_III, spell.REFRESH_II, spell.REFRESH }
+local flash   = { spell.FLASH }
+local dispel  = { spell.DISPEL }
+local aspir   = { spell.ASPIR_III, spell.ASPIR_II, spell.ASPIR }
 local regen   =
 {
-    { spell.REGEN_III, { [xi.job.WHM] = 66 } },
-    { spell.REGEN_II,  { [xi.job.WHM] = 44 } },
-    { spell.REGEN,     { [xi.job.WHM] = 21, [xi.job.RDM] = 21 } },
+    spell.REGEN_V,
+    spell.REGEN_IV,
+    spell.REGEN_III,
+    spell.REGEN_II,
+    spell.REGEN,
 }
 
 -- Most important first
 local weakening =
 {
-    { effect = effect.SLOW,      immunity = xi.immunity.SLOW,     spells = { { spell.SLOW,     { [xi.job.WHM] = 13, [xi.job.RDM] = 13 } } } },
-    { effect = effect.PARALYSIS, immunity = xi.immunity.PARALYZE, spells = { { spell.PARALYZE, { [xi.job.WHM] = 4,  [xi.job.RDM] = 6  } } } },
-    { effect = effect.BLINDNESS, immunity = xi.immunity.BLIND,    spells = { { spell.BLIND,    { [xi.job.BLM] = 4,  [xi.job.RDM] = 8  } } } },
-    { effect = effect.SILENCE,   immunity = xi.immunity.SILENCE,  spells = { { spell.SILENCE,  { [xi.job.WHM] = 15, [xi.job.RDM] = 18 } } }, forCasters = true },
-    { effect = effect.DIA,       spells = { { spell.DIA_II, { [xi.job.RDM] = 31, [xi.job.WHM] = 36 } }, { spell.DIA, { [xi.job.RDM] = 1, [xi.job.WHM] = 3 } } } },
+    { effect = effect.SLOW,      immunity = xi.immunity.SLOW,     spells = { spell.SLOW_II, spell.SLOW } },
+    { effect = effect.PARALYSIS, immunity = xi.immunity.PARALYZE, spells = { spell.PARALYZE_II, spell.PARALYZE } },
+    { effect = effect.BLINDNESS, immunity = xi.immunity.BLIND,    spells = { spell.BLIND_II, spell.BLIND } },
+    { effect = effect.SILENCE,   immunity = xi.immunity.SILENCE,  spells = { spell.SILENCE }, forCasters = true },
+    { effect = effect.DIA,       spells = { spell.DIA_III, spell.DIA_II, spell.DIA } },
+    { effect = effect.EVASION_DOWN,       isLong = true, spells = { spell.DISTRACT_II, spell.DISTRACT } },
+    { effect = effect.MAGIC_EVASION_DOWN, isLong = true, spells = { spell.FRAZZLE_II, spell.FRAZZLE } },
+    { effect = effect.ADDLE,              isLong = true, spells = { spell.ADDLE_II, spell.ADDLE }, forCasters = true },
 }
 
 -- Worst first. isFor tells who suffers from it: 'all', 'caster' or 'fighter'. A healer who rests gets up for the grave ones.
 local ailments =
 {
-    { effect = effect.PETRIFICATION, isFor = 'all',     spells = { { spell.STONA,    { [xi.job.WHM] = 39 } } }, isGrave = true },
-    { effect = effect.DOOM,          isFor = 'all',     spells = { { spell.CURSNA,   { [xi.job.WHM] = 29 } } }, isGrave = true },
-    { effect = effect.MAX_HP_DOWN,   isFor = 'fighter', spells = { { spell.ERASE,    { [xi.job.WHM] = 32 } } }, isGrave = true },
-    { effect = effect.SILENCE,       isFor = 'caster',  spells = { { spell.SILENA,   { [xi.job.WHM] = 19 } } }, isGrave = true },
-    { effect = effect.PARALYSIS,     isFor = 'all',     spells = { { spell.PARALYNA, { [xi.job.WHM] = 9  } } } },
-    { effect = effect.CURSE_I,       isFor = 'all',     spells = { { spell.CURSNA,   { [xi.job.WHM] = 29 } } } },
-    { effect = effect.PLAGUE,        isFor = 'all',     spells = { { spell.VIRUNA,   { [xi.job.WHM] = 34 } } } },
-    { effect = effect.DISEASE,       isFor = 'all',     spells = { { spell.VIRUNA,   { [xi.job.WHM] = 34 } } } },
-    { effect = effect.BLINDNESS,     isFor = 'fighter', spells = { { spell.BLINDNA,  { [xi.job.WHM] = 14 } } } },
-    { effect = effect.POISON,        isFor = 'all',     spells = { { spell.POISONA,  { [xi.job.WHM] = 6  } } } },
+    { effect = effect.PETRIFICATION, isFor = 'all',     spells = { spell.STONA }, isGrave = true },
+    { effect = effect.SLEEP_I,       isFor = 'all',     spells = { spell.CURE }, isGrave = true }, -- Any cure wakes them
+    { effect = effect.SLEEP_II,      isFor = 'all',     spells = { spell.CURE }, isGrave = true },
+    { effect = effect.LULLABY,       isFor = 'all',     spells = { spell.CURE }, isGrave = true },
+    { effect = effect.DOOM,          isFor = 'all',     spells = { spell.CURSNA }, isGrave = true },
+    { effect = effect.MAX_HP_DOWN,   isFor = 'fighter', spells = { spell.ERASE }, isGrave = true },
+    { effect = effect.SILENCE,       isFor = 'caster',  spells = { spell.SILENA }, isGrave = true },
+    { effect = effect.PARALYSIS,     isFor = 'all',     spells = { spell.PARALYNA } },
+    { effect = effect.CURSE_I,       isFor = 'all',     spells = { spell.CURSNA } },
+    { effect = effect.PLAGUE,        isFor = 'all',     spells = { spell.VIRUNA } },
+    { effect = effect.DISEASE,       isFor = 'all',     spells = { spell.VIRUNA } },
+    { effect = effect.BLINDNESS,     isFor = 'fighter', spells = { spell.BLINDNA } },
+    { effect = effect.POISON,        isFor = 'all',     spells = { spell.POISONA } },
 }
 
-local erase     = { { spell.ERASE, { [xi.job.WHM] = 32 } } }
+local erase     = { spell.ERASE }
 local erasables = { effect.SLOW, effect.BIND, effect.WEIGHT, effect.DEFENSE_DOWN, effect.ATTACK_DOWN, effect.ACCURACY_DOWN, effect.BIO, effect.ELEGY }
 
 local function everything()
@@ -131,51 +171,29 @@ local function everything()
         end
     end
 
-    for _, kind in ipairs({ shields, singleShields, barriers, weakening, ailments }) do
-        for _, entry in ipairs(kind) do
+    for _, kind in ipairs({ shields, singleShields, barriers, wards, own, weakening, ailments }) do
+        for _, entry in pairs(kind) do
             add(entry.spells)
         end
     end
 
-    for _, spells in ipairs({ stun, haste, refresh, flash, dispel, aspir, regen, erase }) do
+    for _, spells in ipairs({ stun, haste, flurry, phalanx, refresh, flash, dispel, aspir, regen, erase }) do
         add(spells)
     end
 
     return list
 end
 
--- Learns what its level allows. Players buy these as scrolls.
+-- Learns what its level allows
 magic.learn = function(adventurer)
-    for _, entry in ipairs(everything()) do
-        if
-            roles.knows(adventurer, entry[2]) and
-            not adventurer:hasSpell(entry[1])
-        then
-            adventurer:addSpell(entry[1], { silentLog = true })
-        end
-    end
+    spellbook.learn(adventurer, everything())
 end
 
 -----------------------------------
 -- Choosing
 -----------------------------------
 
--- The best one they can cast right now, or nil
-local function ready(adventurer, spells)
-    if adventurer:hasStatusEffect(effect.SILENCE) then
-        return nil
-    end
-
-    for _, entry in ipairs(spells) do
-        if
-            roles.knows(adventurer, entry[2]) and
-            adventurer:hasSpell(entry[1]) and
-            adventurer:getMP() >= GetSpell(entry[1]):getMPCost()
-        then
-            return not adventurer:hasRecast(xi.recast.MAGIC, entry[1]) and entry[1] or nil
-        end
-    end
-end
+local ready = spellbook.ready
 
 local function isSuffering(member, isFor)
     local job = member:getMainJob()
@@ -223,6 +241,7 @@ magic.chooseRemedy = function(adventurer, fight, now, onlyGrave)
         local cure   = (ailment.isGrave or not onlyGrave) and ready(adventurer, ailment.spells)
         local member = cure and whoSuffers(adventurer, fight, ailment, now)
         if member then
+            fight.ailment = ailment.effect
             return cure, member
         end
     end
@@ -254,6 +273,24 @@ magic.chooseShield = function(adventurer, members)
     end
 end
 
+-- What the one in front needs to stand there: protection, and regen once it is hurt
+local function chooseGuard(adventurer, tank, reaches)
+    for _, shield in ipairs(singleShields) do
+        local cast = ready(adventurer, shield.spells)
+        if cast and reaches(tank, 'shield', shield.effect) then
+            return cast
+        end
+    end
+
+    local armor = adventurer:getMPP() > 40 and ready(adventurer, phalanx)
+    if armor and reaches(tank, 'phalanx', effect.PHALANX) then
+        return armor
+    end
+
+    local mend = tank:getHPP() < 90 and ready(adventurer, regen)
+    return mend and reaches(tank, 'regen', effect.REGEN) and mend or nil
+end
+
 -- Haste for the one in front first, then whoever fights. Refresh for those who live by their MP. Regen for who gets hit.
 magic.chooseSupport = function(adventurer, fight, lasts, now)
     if lasts < worthIt then
@@ -279,16 +316,9 @@ magic.chooseSupport = function(adventurer, fight, lasts, now)
         end
     end
 
-    for _, shield in ipairs(tank and singleShields or {}) do
-        local cast = ready(adventurer, shield.spells)
-        if cast and reaches(tank, 'shield', shield.effect) then
-            return cast, tank
-        end
-    end
-
-    local mend = tank and tank:getHPP() < 90 and ready(adventurer, regen)
-    if mend and reaches(tank, 'regen', effect.REGEN) then
-        return mend, tank
+    local guard = tank and chooseGuard(adventurer, tank, reaches)
+    if guard then
+        return guard, tank
     end
 
     local speed = adventurer:getMPP() > 40 and ready(adventurer, haste)
@@ -303,6 +333,33 @@ magic.chooseSupport = function(adventurer, fight, lasts, now)
             reaches(member, 'haste', effect.HASTE)
         then
             return speed, member
+        end
+    end
+
+    local aim = adventurer:getMPP() > 60 and ready(adventurer, flurry)
+    for _, member in ipairs(aim and fight.list or {}) do
+        if
+            roles.shoots[member:getMainJob()] and
+            not member:hasStatusEffect(effect.HASTE) and
+            reaches(member, 'haste', effect.FLURRY)
+        then
+            return aim, member
+        end
+    end
+end
+
+-- Something to take less damage oneself, or nil
+magic.chooseOwn = function(adventurer, fight, lasts, isHunted)
+    local isTank = fight.tank ~= nil and fight.tank:getID() == adventurer:getID()
+    if lasts < worthIt or adventurer:getMPP() < 50 then
+        return nil
+    end
+
+    for _, entry in ipairs(own) do
+        local isWanted = entry.forTank and isTank or (not entry.forTank and not isTank and isHunted)
+        local cast     = isWanted and not adventurer:hasStatusEffect(entry.effect) and ready(adventurer, entry.spells)
+        if cast then
+            return cast
         end
     end
 end
@@ -329,6 +386,7 @@ magic.chooseWeakening = function(adventurer, target, fight, lasts, now)
             cast and
             tries < triesEach and
             (not weakness.forCasters or fight.casts) and
+            (not weakness.isLong or lasts > isHard) and
             not (weakness.immunity and target:hasImmunity(weakness.immunity)) and
             not target:hasStatusEffect(weakness.effect) and
             claim(fight, adventurer, string.format('weaken %u', weakness.effect), now)
@@ -339,24 +397,25 @@ magic.chooseWeakening = function(adventurer, target, fight, lasts, now)
     end
 end
 
--- Against what the monster casts, when the one in front does not have it
+-- Against what the monster casts and what it did to someone, when the one in front does not have it
 magic.chooseBarrier = function(adventurer, fight, now)
-    local barrier = fight.element and barriers[fight.element]
-    local tank    = fight.tank
-    if
-        barrier and
-        tank and
-        tank:isAlive() and
-        not tank:hasStatusEffect(barrier.effect) and
-        claim(fight, adventurer, 'barrier', now)
-    then
-        return ready(adventurer, barrier.spells)
+    local tank = fight.tank
+    if not tank or not tank:isAlive() then
+        return nil
+    end
+
+    for what, barrier in pairs({ barrier = barriers[fight.element or 0], ward = wards[fight.ailment or 0] }) do
+        local cast = not tank:hasStatusEffect(barrier.effect) and ready(adventurer, barrier.spells)
+        if cast and claim(fight, adventurer, what, now) then
+            return cast
+        end
     end
 end
 
 -- Stops what the monster is casting
 magic.chooseStun = function(adventurer, target)
     return not target:hasStatusEffect(effect.STUN) and
+        not target:hasImmunity(xi.immunity.STUN) and
         ready(adventurer, stun) or nil
 end
 

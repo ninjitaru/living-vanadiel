@@ -369,7 +369,7 @@ describe('Adventurers and a player', function()
 
         assert(isFull, 'Expected a full party')
         assert((count[xi.job.WHM] or 0) + (count[xi.job.RDM] or 0) >= 2, 'Expected two healers')
-        assert((count[xi.job.BLM] or 0) == 1, 'Expected one black mage')
+        assert((count[xi.job.WAR] or 0) >= 2, 'Expected a warrior in front besides the player')
     end)
 
     it('go back to their own errands when the player goes idle', function()

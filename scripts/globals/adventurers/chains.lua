@@ -3,6 +3,7 @@
 -- They look for the order of weapon skills that does the most damage for everyone who is ready. Casters wait for the skillchain.
 -----------------------------------
 require('scripts/globals/skillchain_help')
+require('scripts/globals/adventurers/spellbook')
 require('scripts/globals/adventurers/tactics')
 require('scripts/globals/adventurers/talk')
 -----------------------------------
@@ -10,10 +11,11 @@ xi = xi or {}
 xi.adventurers = xi.adventurers or {}
 xi.adventurers.chains = xi.adventurers.chains or {}
 
-local chains  = xi.adventurers.chains
-local help    = xi.skillchainHelp
-local tactics = xi.adventurers.tactics
-local talk    = xi.adventurers.talk
+local chains    = xi.adventurers.chains
+local help      = xi.skillchainHelp
+local spellbook = xi.adventurers.spellbook
+local tactics   = xi.adventurers.tactics
+local talk      = xi.adventurers.talk
 
 local patience     = 15   -- Seconds to wait for a player who is ready
 local holdUntil    = 2900 -- TP. More than 3000 is wasted.
@@ -618,17 +620,15 @@ chains.findBurst = function(adventurer, mind, target, spells, fight)
     local choice = fight.choice
     local goesOn = choice and choice.isOpen and not choice.kills and #choice.steps > 0
     local best
-    for _, entry in ipairs(spells) do
-        local spell   = GetSpell(entry[1])
+    for _, spellId in ipairs(spells) do
+        local spell   = GetSpell(spellId)
         local element = spell and spell:getElement() or 0
         if
             spell and
             element >= xi.element.FIRE and
             xi.data.element.skillchainElementTable[element][open.type] > 0 and
-            adventurer:getMainLvl() >= entry[2] and
-            adventurer:hasSpell(entry[1]) and
-            adventurer:getMP() >= spell:getMPCost() and
-            not adventurer:hasRecast(xi.recast.MAGIC, entry[1]) and
+            spellbook.canCast(adventurer, spellId) and
+            not adventurer:hasRecast(xi.recast.MAGIC, spellId) and
             spell:getCastTime() / 1000 + castReserve < open.closesIn
         then
             local cost   = spell:getMPCost()
@@ -644,7 +644,7 @@ chains.findBurst = function(adventurer, mind, target, spells, fight)
             end
 
             if isBetter then
-                best = { spell = entry[1], damage = damage, kills = kills, cost = cost, seconds = spell:getCastTime() / 1000 }
+                best = { spell = spellId, damage = damage, kills = kills, cost = cost, seconds = spell:getCastTime() / 1000 }
             end
         end
     end

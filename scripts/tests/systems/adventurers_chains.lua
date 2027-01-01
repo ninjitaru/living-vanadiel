@@ -144,7 +144,7 @@ describe('Adventurers and skillchains', function()
     local function face(params)
         meet({ zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273, level = params.level, job = params.job })
         if params.theirJob then
-            AdventurerBody.changeJob(adventurerId, params.theirJob)
+            AdventurerBody.changeJob(adventurerId, params.theirJob, 0)
             tickFor(1)
             adventurer():setLevel(params.level)
         end

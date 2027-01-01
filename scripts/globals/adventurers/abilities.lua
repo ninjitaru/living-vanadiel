@@ -2,6 +2,7 @@
 -- Job abilities: when to use which.
 -----------------------------------
 require('scripts/globals/adventurers/roles')
+require('scripts/globals/adventurers/supplies')
 require('scripts/globals/adventurers/tactics')
 -----------------------------------
 xi = xi or {}
@@ -10,10 +11,12 @@ xi.adventurers.abilities = xi.adventurers.abilities or {}
 
 local abilities = xi.adventurers.abilities
 local roles     = xi.adventurers.roles
+local supplies  = xi.adventurers.supplies
 local tactics   = xi.adventurers.tactics
 
 local longFight = 25  -- Seconds that make it worth it to get stronger first
 local holdFor   = 4   -- Seconds that the others give the one in front before they attack
+local settledAfter = 20 -- Seconds until the one in front has made it angry enough for anything
 
 -----------------------------------
 -- When to use them. state is { target, fight, isTank, isHunted, isHard, lasts, hpp, falls }
@@ -59,6 +62,26 @@ local function partyIsHurt(adventurer, state)
     return hurt >= 2 or (hurt == 1 and adventurer:getMPP() < 15)
 end
 
+-- Once in two hours, for those that are worth it: when the one in front has its attention, and with enough left to do
+local function goesAllOut(adventurer, state)
+    return state.isHard and
+        state.lasts > longFight and
+        state.now - state.fight.since > settledAfter and
+        not state.isHunted and
+        adventurer:isEngaged() and
+        adventurer:checkDistance(state.target) < 8
+end
+
+local function opensUp(adventurer, state)
+    return state.isHard and state.lasts > longFight and not state.isHunted and adventurer:checkDistance(state.target) < 20
+end
+
+local function withPet(condition)
+    return function(adventurer, state)
+        return adventurer:getPet() ~= nil and condition(adventurer, state)
+    end
+end
+
 -- Best first: { ability, recast id, { [job] = level }, when, effect, main job only }. Those with an effect wait until it ends.
 local all =
 {
@@ -66,6 +89,23 @@ local all =
     { id = xi.jobAbility.BENEDICTION,    recast = 0,  jobs = { [xi.job.WHM] = 1  }, isMain = true, when = partyIsHurt },
     { id = xi.jobAbility.INVINCIBLE,     recast = 0,  jobs = { [xi.job.PLD] = 1  }, isMain = true, when = isHurt(35)  },
     { id = xi.jobAbility.PERFECT_DODGE,  recast = 0,  jobs = { [xi.job.THF] = 1  }, isMain = true, when = isHurt(50)  },
+    { id = xi.jobAbility.ELEMENTAL_SFORZO, recast = 0, jobs = { [xi.job.RUN] = 1 }, isMain = true, when = isHurt(35)  },
+
+    -- And these to win it sooner
+    { id = xi.jobAbility.MIGHTY_STRIKES, recast = 0,  jobs = { [xi.job.WAR] = 1  }, isMain = true, when = goesAllOut  },
+    { id = xi.jobAbility.HUNDRED_FISTS,  recast = 0,  jobs = { [xi.job.MNK] = 1  }, isMain = true, when = goesAllOut  },
+    { id = xi.jobAbility.BLOOD_WEAPON,   recast = 0,  jobs = { [xi.job.DRK] = 1  }, isMain = true, when = goesAllOut  },
+    { id = xi.jobAbility.MEIKYO_SHISUI,  recast = 0,  jobs = { [xi.job.SAM] = 1  }, isMain = true, when = goesAllOut  },
+    { id = xi.jobAbility.AZURE_LORE,     recast = 0,  jobs = { [xi.job.BLU] = 1  }, isMain = true, when = goesAllOut  },
+    { id = xi.jobAbility.TRANCE,         recast = 0,  jobs = { [xi.job.DNC] = 1  }, isMain = true, when = goesAllOut  },
+    { id = xi.jobAbility.SPIRIT_SURGE,   recast = 0,  jobs = { [xi.job.DRG] = 1  }, isMain = true, when = withPet(goesAllOut) },
+    { id = xi.jobAbility.FAMILIAR,       recast = 0,  jobs = { [xi.job.BST] = 1  }, isMain = true, when = withPet(goesAllOut) },
+    { id = xi.jobAbility.OVERDRIVE,      recast = 0,  jobs = { [xi.job.PUP] = 1  }, isMain = true, when = withPet(goesAllOut) },
+    { id = xi.jobAbility.SOUL_VOICE,     recast = 0,  jobs = { [xi.job.BRD] = 1  }, isMain = true, when = opensUp     },
+    { id = xi.jobAbility.BOLSTER,        recast = 0,  jobs = { [xi.job.GEO] = 1  }, isMain = true, when = opensUp     },
+    { id = xi.jobAbility.EAGLE_EYE_SHOT, recast = 0,  jobs = { [xi.job.RNG] = 1  }, isMain = true, isHostile = true,  when = function(adventurer, state)
+        return opensUp(adventurer, state) and state.now - state.fight.since > settledAfter and supplies.canShoot(adventurer)
+    end },
 
     -- Taking less
     { id = xi.jobAbility.SHIELD_BASH,    recast = 73, jobs = { [xi.job.PLD] = 15 }, isHostile = true,                 when = function(adventurer, state)
@@ -116,28 +156,31 @@ local all =
     end },
 }
 
--- The first one that fits, if any. Returns whether it used one.
-abilities.use = function(adventurer, mind, target, fight, lasts)
+-- Whether it can start something new right now
+abilities.isFree = function(adventurer)
     local doing = adventurer:getCurrentAction()
-    if
-        doing ~= xi.action.category.BASIC_ATTACK and
-        doing ~= xi.action.category.ROAMING
-    then
-        return false
-    end
+    return doing == xi.action.category.BASIC_ATTACK or doing == xi.action.category.ROAMING
+end
 
-    local prey  = target:getTarget()
-    local state =
+-- What the fight looks like to one of them
+abilities.stateOf = function(adventurer, target, fight, lasts, now)
+    local prey = target:getTarget()
+    return
     {
-        target   = target,
-        fight    = fight,
-        lasts    = lasts,
-        hpp      = adventurer:getHPP(),
-        isTank   = fight.tank ~= nil and fight.tank:getID() == adventurer:getID(),
-        isHunted = prey ~= nil and prey:getID() == adventurer:getID(),
-        isHard   = target:isNM() or target:getMainLvl() >= adventurer:getMainLvl() + 3,
+        target    = target,
+        fight     = fight,
+        lasts     = lasts,
+        now       = now,
+        hpp       = adventurer:getHPP(),
+        isTank    = fight.tank ~= nil and fight.tank:getID() == adventurer:getID(),
+        isHunted  = prey ~= nil and prey:getID() == adventurer:getID(),
+        isHard    = target:isNM() or target:getMainLvl() >= adventurer:getMainLvl() + 3,
+        isBadCast = tactics.isBadCast(fight, target),
     }
+end
 
+-- The first one that fits, if any. Returns whether it used one.
+abilities.use = function(adventurer, state)
     for _, ability in ipairs(all) do
         local knows = ability.isMain and (ability.jobs[adventurer:getMainJob()] or 100) <= adventurer:getMainLvl() or
             (not ability.isMain and roles.knows(adventurer, ability.jobs))
@@ -147,7 +190,7 @@ abilities.use = function(adventurer, mind, target, fight, lasts)
             not (ability.effect and adventurer:hasStatusEffect(ability.effect)) and
             ability.when(adventurer, state)
         then
-            adventurer:useJobAbility(ability.id, ability.isHostile and target or adventurer)
+            adventurer:useJobAbility(ability.id, ability.isHostile and state.target or adventurer)
             return true
         end
     end
