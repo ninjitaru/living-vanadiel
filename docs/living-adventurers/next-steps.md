@@ -259,8 +259,8 @@ their weapon, and nobody wears armor.
 
 | Fight | Won before | Won after | Seconds before | Seconds after |
 |---|---|---|---|---|
-| Level 50, long | 19 of 83 | 34 of 75 | 361 | 324 |
-| Level 75, long | 62 of 154 | 34 of 90 | 328 | 318 |
+| Level 50, long | 19 of 83 | 34 of 75 | 362 | 324 |
+| Level 75, long | 62 of 154 | 34 of 90 | 317 | 318 |
 | Level 75, best weapons | 22 of 48 | 22 of 48 | 297 | 297 |
 | Level 75, ultimate weapons | 45 of 48 | 47 of 48 | 164 | 145 |
 | Level 50, normal | 36 of 36 | 36 of 36 | 95 | 94 |
