@@ -110,16 +110,24 @@ describe('Adventurers and skillchains', function()
         adventurerId = 0
     end)
 
+    local mob
+
     after_each(function()
         DeleteAdventurer(adventurerId)
+
+        -- Other tests fight the same rabbit
+        if mob then
+            mob:setUnkillable(false)
+            mob:setAutoAttackEnabled(true)
+            mob:setMobMod(xi.mobMod.NO_MOVE, 0)
+            mob:despawn()
+        end
 
         -- Mistakes in a script only show up in the log
         for _, line in pairs(xi.test.world:getLogs()) do
             assert(not string.find(line, 'could not think') and not string.find(line, 'could not answer'), line)
         end
     end)
-
-    local mob
 
     local function arm(entity, weapon, level)
         entity:addItem({ id = weapon, silent = true })

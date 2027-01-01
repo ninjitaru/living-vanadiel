@@ -122,6 +122,9 @@ describe('Skillchain help', function()
 
     -- Or they would claim the same monster in the next test
     after_each(function()
+        mob:setUnkillable(false)
+        mob:setMobMod(xi.mobMod.NO_MOVE, 0)
+        mob:despawn()
         player:gotoZone(xi.zone.EAST_RONFAURE)
     end)
 
