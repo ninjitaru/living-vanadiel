@@ -697,6 +697,14 @@ function GetAdventurerMind(charId)
 end
 
 -- What scripts/globals/adventurers.lua can make an adventurer do. The first argument is its character id.
+---@class SkillchainInfo Answers what a skillchain would become, without changing anything
+---@field weaponSkills fun(entity: CBaseEntity): table[] What the client lists: { id, name, skill, type, chains, isAoE }
+---@field window fun(target: CBaseEntity): table? The open skillchain: { type, level, count, readyIn, closesIn }, in seconds
+---@field link fun(target: CBaseEntity, skillId: integer): integer, integer What a weapon skill makes of it: type, level. 0 when it does not link
+---@field combine fun(openerId: integer, closerId: integer): integer, integer What two weapon skills make: type, level
+---@field extend fun(type: integer, skillId: integer): integer, integer What a weapon skill makes of a skillchain of this type: type, level
+SkillchainInfo = {}
+
 ---@class AdventurerBody
 ---@field attack fun(charId: integer, target: CBaseEntity)
 ---@field disengage fun(charId: integer)

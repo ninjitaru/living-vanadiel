@@ -659,6 +659,7 @@ public:
     auto hasRaiseTractorMenu() -> bool;
     void sendRaise(uint8 raiseLevel);
     void revive();
+    auto findSafeSpot() -> sol::object;
     void sendReraise(uint8 raiseLevel);
     void sendTractor(float xPos, float yPos, float zPos, uint8 rotation);
     void allowSendRaisePrompt();

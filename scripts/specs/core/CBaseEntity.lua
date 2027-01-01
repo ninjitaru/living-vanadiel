@@ -2721,6 +2721,11 @@ end
 function CBaseEntity:revive()
 end
 
+---@nodiscard
+---@return { x: number, y: number, z: number, rotation: integer }?
+function CBaseEntity:findSafeSpot()
+end
+
 ---@param raiseLevel integer
 ---@return nil
 function CBaseEntity:sendRaise(raiseLevel)

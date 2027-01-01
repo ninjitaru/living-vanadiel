@@ -117,6 +117,7 @@ auto GetTemplate(xi::ZoneId zoneId, const std::string& name) -> const MobTemplat
 void ApplyTemplate(CMobEntity* PMob, const MobTemplate& mobTemplate, const xi::data::MobAttributesOverrides& spawnAttributes = {}); // every mob is built here
 void RunInitScripts(CMobEntity* PMob);                                                                                              // call once the mob is in its zone or instance
 auto InstantiateAlly(xi::ZoneId zoneId, const std::string& name, CInstance* = nullptr) -> CMobEntity*;
+auto IsAggroLevel(const CMobEntity* PMob, uint8 playerLevel) -> bool; // whether someone of this level is worth attacking on sight
 void WeaknessTrigger(CBaseEntity* PTarget, WeaknessType level);
 
 }; // namespace mobutils

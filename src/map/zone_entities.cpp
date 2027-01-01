@@ -66,6 +66,7 @@
 #include "utils/battleutils.h"
 #include "utils/charutils.h"
 #include "utils/fishingutils.h"
+#include "utils/mobutils.h"
 #include "utils/moduleutils.h"
 #include "utils/petutils.h"
 #include "utils/synthutils.h"
@@ -89,9 +90,6 @@ constexpr auto CHARACTER_SYNC_DISTANCE_SWAP_THRESHOLD = 30U;
 constexpr auto CHARACTER_SYNC_PARTY_SIGNIFICANCE      = 100000U;
 constexpr auto CHARACTER_SYNC_ALLI_SIGNIFICANCE       = 10000U;
 constexpr auto INTERMEDIATE_CONTAINER_RESERVE_SIZE    = 16U;
-
-// A mob whose spawn can reach this level aggros whatever the level gap.
-constexpr auto AGGRO_ANY_GAP_SPAWN_LEVEL = 61;
 
 inline auto isWithinVerticalDistance(CBaseEntity* source, CBaseEntity* target) -> bool
 {
@@ -906,14 +904,7 @@ void CZoneEntities::tapMobAggro(CCharEntity* PChar, CMobEntity* PCurrentMob)
         return;
     }
 
-    const auto playerLevel = static_cast<int32>(PChar->GetMLevel());
-    const auto mobLevel    = static_cast<int32>(PCurrentMob->GetMLevel());
-    const auto mobTopLevel = std::max(mobLevel, static_cast<int32>(PCurrentMob->m_maxLevel));
-
-    // 6 levels for a mob whose spawn tops out at 1-10, and 1 more for every 10 levels after that.
-    const auto maxLevelGap = 6 + (mobTopLevel - 1) / 10;
-
-    const bool isInAggroLevelRange = mobTopLevel >= AGGRO_ANY_GAP_SPAWN_LEVEL || mobLevel + maxLevelGap >= playerLevel;
+    const bool isInAggroLevelRange = mobutils::IsAggroLevel(PCurrentMob, PChar->GetMLevel());
 
     const bool validAggro = isInAggroLevelRange || PChar->isSitting() || PCurrentMob->getMobMod(xi::MobMod::AlwaysAggro);
     if (validAggro && PController->CanAggroTarget(PChar))

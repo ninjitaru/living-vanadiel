@@ -331,12 +331,17 @@ xi.settings.main =
     INACTIVITY_WATCHDOG_PERIOD  = 2000,  -- Time in milliseconds which the inactivity watchdog will wait between ticks of the main loop before potentially killing the target process.
 
     -- REVIVE IN PLACE
-    -- The dead get up where they fell with full HP and MP, and lose no EXP. Applies to players and adventurers.
+    -- The dead get up where they fell, or nearby if monsters would attack there, with full HP and MP, and lose no EXP. Applies to players and adventurers.
     REVIVE_IN_PLACE     = true,  -- true/false.
     REVIVE_DELAY        = 10,    -- Seconds until the first revival.
     REVIVE_DELAY_STEP   = 10,    -- Seconds added for each further death in a row.
     REVIVE_DELAY_MAX    = 120,   -- The longest wait in seconds.
+    REVIVE_PROTECTION   = 120,   -- Seconds that monsters can not see them, when there is no safe place close by.
     REVIVE_STREAK_RESET = 600,   -- Seconds alive after which deaths are counted from the start again.
+
+    -- SKILLCHAIN HELP
+    -- Shows what the next weapon skill makes of an open skillchain, and what a magic burst is worth. Players choose how with !chains.
+    ENABLE_SKILLCHAIN_HELP = true, -- true/false.
 
     -- LIVING ADVENTURERS (docs/living-adventurers/design.md)
     ENABLE_ADVENTURERS      = true, -- true/false. Adventurers log in when a player enters their zone.

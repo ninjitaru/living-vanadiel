@@ -108,6 +108,7 @@ global_objects=(
 
     AdventurerAtlas
     AdventurerBody
+    SkillchainInfo
     CreateAdventurer
     DeleteAdventurer
     GetAdventurerId

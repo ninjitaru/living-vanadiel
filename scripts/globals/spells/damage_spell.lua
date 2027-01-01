@@ -957,17 +957,23 @@ xi.spells.damage.calculateNullification = function(target, element, isPhysical, 
     return 1
 end
 
-xi.spells.damage.calculateIfMagicBurst = function(caster, target, spellElement, magicBurstTier)
-    if spellElement <= xi.element.NONE then
-        return 1
-    end
-
+-- What a magic burst multiplies damage by, before any bonus from gear. Changes nothing.
+local function getBaseMagicBurst(caster, target, spellElement, magicBurstTier)
     -- Multiplier for each resistance rank.
     local rankTable  = { 1.5, 1.15, 0.85, 0.6, 0.5, 0.4, 0.15, 0.05, 0, 0, 0, 0, 0, 0, 0 }
 
     local resistRank = utils.clamp(target:getMod(xi.data.element.getElementalResistanceRankModifier(spellElement)), -3, 11) + 4 -- We add 4 so the minimum value is 1, for table.
     local countBonus = caster:isPC() and 0.1 or 0.05
-    local magicBurst = 1.25 + rankTable[resistRank] + countBonus * magicBurstTier
+
+    return 1.25 + rankTable[resistRank] + countBonus * magicBurstTier
+end
+
+xi.spells.damage.calculateIfMagicBurst = function(caster, target, spellElement, magicBurstTier)
+    if spellElement <= xi.element.NONE then
+        return 1
+    end
+
+    local magicBurst = getBaseMagicBurst(caster, target, spellElement, magicBurstTier)
 
     -- Sengikori appears to add to base mb multiplier per JP wiki https://wiki.ffo.jp/html/20051.html
     if target:getMod(xi.mod.SENGIKORI_MB_DMG_DEBUFF) > 0 then
@@ -1003,6 +1009,12 @@ xi.spells.damage.calculateIfMagicBurstBonus = function(caster, target, spellId, 
     magicBurstBonus = magicBurstBonus + cappedBonus + uncappedBonus
 
     return magicBurstBonus
+end
+
+-- To tell someone what a magic burst is worth before they cast it. Gear counts, a certain spell does not.
+xi.spells.damage.getMagicBurstMultiplier = function(caster, target, spellElement, magicBurstTier)
+    return getBaseMagicBurst(caster, target, spellElement, magicBurstTier) *
+        xi.spells.damage.calculateIfMagicBurstBonus(caster, target, 0, xi.skill.NONE, spellElement)
 end
 
 -- Consecutive Elemental Damage Penalty. Most commonly known as "Nuke Wall".

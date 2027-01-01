@@ -1,6 +1,7 @@
 require('scripts/globals/abyssea')
 require('scripts/globals/gear_sets')
 require('scripts/globals/quests')
+require('scripts/globals/skillchain_help')
 require('scripts/globals/teleports')
 require('scripts/events/login_campaign')
 -----------------------------------
@@ -153,6 +154,19 @@ xi.player.charCreate = function(player)
     player:setNewPlayer(true)                           -- apply new player flag
 end
 
+-- Away from monsters that would attack right away. Where there is no such place, none of them sees the player for a while,
+-- and the player can not attack either.
+xi.player.getUp = function(player, spot)
+    player:revive()
+    if not spot then
+        player:addStatusEffect(xi.effect.GESTATION, { duration = xi.settings.main.REVIVE_PROTECTION, origin = player, tick = 10 })
+        player:printToPlayer(string.format('Monsters can not see you for %u seconds, and you can not act. Cancel Gestation to end it.', xi.settings.main.REVIVE_PROTECTION), xi.msg.channel.SYSTEM_3)
+    elseif player:checkDistance(spot.x, spot.y, spot.z) > 1 then
+        player:setPos(spot.x, spot.y, spot.z, spot.rotation)
+        player:printToPlayer('Monsters were waiting for you, so you got up a little further away.', xi.msg.channel.SYSTEM_3)
+    end
+end
+
 -- Gets the player up where they fell. Each death in a row makes the wait longer.
 local function reviveInPlace(player, newDeath)
     local main   = xi.settings.main
@@ -177,7 +191,7 @@ local function reviveInPlace(player, newDeath)
             playerArg:isDead() and
             playerArg:getLocalVar('[Revive]death') == death
         then
-            playerArg:revive()
+            xi.player.getUp(playerArg, playerArg:findSafeSpot())
         end
     end)
 end
@@ -202,6 +216,10 @@ xi.player.onGameIn = function(player, firstLogin, zoning)
             player:messageSpecial(ID.text.ABYSSEA_TIME_OFFSET + 8)
             player:setPos(unpack(xi.abyssea.exitPositions[zoneID]))
         end
+    end
+
+    if not AdventurerBody.isAdventurer(player:getID()) then
+        xi.skillchainHelp.start(player)
     end
 
     -- They logged out while dead, which dropped the timer

@@ -170,6 +170,7 @@
 #include "utils/mountutils.h"
 #include "utils/petutils.h"
 #include "utils/puppetutils.h"
+#include "utils/safespot.h"
 #include "utils/trustutils.h"
 #include "utils/zoneutils.h"
 #include "ximesh/ximesh.h"
@@ -12903,6 +12904,30 @@ void CLuaBaseEntity::revive()
 }
 
 /************************************************************************
+ *  Function: findSafeSpot()
+ *  Purpose : The nearest place where no monster attacks a player on sight
+ *  Example : local spot = player:findSafeSpot()
+ *  Notes   : Returns nil if there is none within reach
+ ************************************************************************/
+
+auto CLuaBaseEntity::findSafeSpot() -> sol::object
+{
+    const auto* PChar = dynamic_cast<CCharEntity*>(m_PBaseEntity);
+    if (PChar == nullptr || PChar->loc.zone == nullptr)
+    {
+        return sol::lua_nil;
+    }
+
+    const auto spot = safespot::find(PChar);
+    if (!spot)
+    {
+        return sol::lua_nil;
+    }
+
+    return lua.create_table_with("x", spot->x, "y", spot->y, "z", spot->z, "rotation", spot->rotation);
+}
+
+/************************************************************************
  *  Function: sendRaise()
  *  Purpose : Updates the m_hasRaise private member with the Raise Level
  *  Example : target:sendRaise(1) -- 2, 3 or 4 for R2, R3, Arise
@@ -21196,6 +21221,7 @@ void CLuaBaseEntity::Register()
 
     SOL_REGISTER("sendRaise", CLuaBaseEntity::sendRaise);
     SOL_REGISTER("revive", CLuaBaseEntity::revive);
+    SOL_REGISTER("findSafeSpot", CLuaBaseEntity::findSafeSpot);
     SOL_REGISTER("sendReraise", CLuaBaseEntity::sendReraise);
     SOL_REGISTER("sendTractor", CLuaBaseEntity::sendTractor);
     SOL_REGISTER("allowSendRaisePrompt", CLuaBaseEntity::allowSendRaisePrompt);

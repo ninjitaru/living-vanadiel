@@ -104,6 +104,162 @@ describe('Revive in place', function()
         assert(player:isDead(), 'Expected them to stay down')
     end)
 
+    -- A beginner in Davoi, next to an orc that attacks on sight
+    local function goToDanger()
+        player = xi.test.world:spawnPlayer({ zone = xi.zone.DAVOI, job = xi.job.WAR, level = 10 })
+        tickFor(1)
+        for _, mob in pairs(player:getZone():getMobs()) do
+            if mob:isSpawned() and string.find(mob:getName(), 'Orcish') then
+                mob:setAggressive(true)
+                mob:setMobMod(xi.mobMod.ALWAYS_AGGRO, 1)
+                mob:setMobMod(xi.mobMod.DETECTION, xi.detects.HEARING)
+                player:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
+                return mob
+            end
+        end
+    end
+
+    local function isHunted(target)
+        for _, mob in pairs(target:getZone():getMobs()) do
+            local prey = mob:isEngaged() and mob:getTarget()
+            if prey and prey:getID() == target:getID() then
+                return true
+            end
+        end
+
+        return false
+    end
+
+    -- Monsters look for prey when a game client reports where it is
+    local function isNoticedWithin(target, seconds)
+        for _ = 1, seconds do
+            target.actions:move(target:getXPos(), target:getYPos(), target:getZPos())
+            tickFor(1)
+            if isHunted(target) or target:isDead() then
+                return true
+            end
+        end
+
+        return false
+    end
+
+    it('gets a player up away from monsters that would attack', function()
+        assert(goToDanger(), 'precondition: an aggressive monster')
+        die(player)
+        local fell = player:getPos()
+        tickFor(12)
+        assert(player:isAlive(), 'Expected them to be up')
+        assert(player:checkDistance(fell.x, fell.y, fell.z) > 10, 'Expected them to be somewhere else')
+        assert(player:getHP() == player:getMaxHP(), 'Expected full HP')
+        assert(not isNoticedWithin(player, 10), 'Expected nothing to attack right away')
+
+        player:setPos(fell.x, fell.y, fell.z, 0)
+        assert(isNoticedWithin(player, 20), 'Expected an attack where they fell, or this proves nothing')
+    end)
+
+    it('hides a player when no place is safe', function()
+        local mob = goToDanger()
+        die(player)
+        tickFor(1)
+        xi.player.getUp(player, nil)
+        tickFor(5)
+        assert(player:isAlive(), 'Expected them to be up')
+        player:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
+        assert(not isNoticedWithin(player, 10), 'Expected no monster to see them')
+        player.actions:engage(mob)
+        tickFor(1)
+        assert(not player:isEngaged(), 'Expected them not to attack either')
+
+        player:delStatusEffect(xi.effect.GESTATION)
+        player:setPos(mob:getXPos() + 1, mob:getYPos(), mob:getZPos(), 0)
+        assert(isNoticedWithin(player, 20), 'Expected it to be over when they cancel it')
+    end)
+
+    -- A crowd of monsters in an open field: as many rows as columns, this many yalms apart
+    local function raiseCrowd(rows, apart, hearing)
+        local crowd  = {}
+        local zone   = player:getZone()
+        local middle = player:getPos()
+        for row = 1, rows do
+            for column = 1, rows do
+                local x   = middle.x + (row - (rows + 1) / 2) * apart
+                local z   = middle.z + (column - (rows + 1) / 2) * apart
+                local mob = zone:insertDynamicEntity({
+                    objtype      = xi.objType.MOB,
+                    name         = string.format('Crowd%u_%u', row, column),
+                    template     = 'Orcish_Fighter',
+                    templateZone = xi.zone.DAVOI,
+                    minLevel     = 30,
+                    maxLevel     = 30,
+                    x            = x,
+                    y            = middle.y,
+                    z            = z,
+                    isAggroable  = true,
+                })
+                assert(mob, 'precondition: a monster')
+                mob:setSpawn(x, middle.y, z, 0)
+                mob:spawn()
+                mob:setAggressive(true)
+                mob:setMobMod(xi.mobMod.ALWAYS_AGGRO, 1)
+                mob:setMobMod(xi.mobMod.DETECTION, xi.detects.HEARING)
+                mob:setMobMod(xi.mobMod.SOUND_RANGE, hearing)
+                table.insert(crowd, mob)
+            end
+        end
+
+        return crowd
+    end
+
+    local function removeCrowd(crowd)
+        for _, mob in ipairs(crowd) do
+            DespawnMob(mob:getID())
+        end
+
+        tickFor(5)
+        for _, mob in ipairs(crowd) do
+            assert(not mob:isSpawned(), 'Expected the crowd to be gone')
+        end
+    end
+
+    -- Nothing is made up here: they attack, and the player falls
+    local function letThemKill()
+        player:setLevel(10)
+        for _ = 1, 120 do
+            player.actions:move(player:getXPos(), player:getYPos(), player:getZPos())
+            tickFor(1)
+            if player:isDead() then
+                return player:getPos()
+            end
+        end
+
+        error('Expected the crowd to kill the player')
+    end
+
+    it('gets a player up outside a crowd that killed them', function()
+        local crowd = raiseCrowd(7, 8, 20)
+        local fell  = letThemKill()
+        tickFor(14)
+        assert(player:isAlive() and player:getHP() == player:getMaxHP(), 'Expected them to be up with full HP')
+
+        local away = player:checkDistance(fell.x, fell.y, fell.z)
+        assert(away > 24, string.format('Expected them to be outside the crowd, but they are %u yalms away', away))
+        assert(not isNoticedWithin(player, 15), 'Expected nothing to attack')
+        assert(not player:hasStatusEffect(xi.effect.GESTATION), 'Expected no need to hide')
+        removeCrowd(crowd)
+    end)
+
+    it('hides a player who was killed by a crowd without end', function()
+        local crowd = raiseCrowd(9, 55, 60)
+        letThemKill()
+        tickFor(14)
+        assert(player:isAlive() and player:hasStatusEffect(xi.effect.GESTATION), 'Expected them to be up and hidden')
+        assert(not isNoticedWithin(player, 15), 'Expected nothing to attack')
+
+        player:delStatusEffect(xi.effect.GESTATION)
+        assert(isNoticedWithin(player, 20), 'Expected an attack once it is over, or this proves nothing')
+        removeCrowd(crowd)
+    end)
+
     it('works for adventurers too', function()
         xi.test.world:setSetting('main.ENABLE_ADVENTURERS', true)
         local id = CreateAdventurer({ name = 'Testadventurer', zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273 })

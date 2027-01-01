@@ -64,6 +64,22 @@ local function getSkillchainElementToUse(target, skillchainType)
     return lowestElement
 end
 
+-- The server counts no further than this, so the last column above is out of reach
+xi.combat.skillchain.maxLinks = 5
+
+-- How much of the closing weapon skill's damage a skillchain adds
+xi.combat.skillchain.getMultiplier = function(level, count)
+    local row = chainMultipliers[level]
+    return row and row[utils.clamp(count, 1, xi.combat.skillchain.maxLinks)] or 0
+end
+
+-- The same on a certain target, which resists some elements more than others
+xi.combat.skillchain.getMultiplierOn = function(target, skillchainType, level, count)
+    local element = getSkillchainElementToUse(target, skillchainType)
+    local rank    = utils.clamp(target:getMod(xi.data.element.getElementalResistanceRankModifier(element)), -3, 11)
+    return xi.combat.skillchain.getMultiplier(level, count) * resistanceRankMultiplier[rank]
+end
+
 -- Handles skillchain magic damage multipliers, called from C++ (battleutils::TakeSkillchainDamage)
 xi.combat.skillchain.calculateSkillchainDamage = function(actor, target, baseDamage)
     local skillchainEffect = target:getStatusEffect(xi.effect.SKILLCHAIN)

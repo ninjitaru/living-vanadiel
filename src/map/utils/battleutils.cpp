@@ -3430,27 +3430,18 @@ auto FormSkillchain(const std::list<xi::SkillchainType>& resonance, const std::l
     return xi::SkillchainType::None;
 }
 
-auto GetSkillChainEffect(const CBattleEntity* PDefender, uint8 primary, uint8 secondary, uint8 tertiary) -> ActionProcSkillChain
+// What the next weapon skill on this target can link with at some point in time. Empty when it would be too early, or there is nothing.
+auto GetResonance(const CBattleEntity* PDefender, const timer::time_point when) -> std::list<xi::SkillchainType>
 {
-    CStatusEffect*     PSCEffect           = PDefender->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Skillchain, 0);
-    CStatusEffect*     PCBEffect           = PDefender->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Chainbound, 0);
-    xi::SkillchainType skillchain          = xi::SkillchainType::None;
-    const auto         combined_properties = primary | (secondary << 4) | (tertiary << 8);
+    CStatusEffect* PSCEffect = PDefender->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Skillchain, 0);
+    CStatusEffect* PCBEffect = PDefender->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Chainbound, 0);
 
-    if (PSCEffect == nullptr && PCBEffect == nullptr)
-    {
-        // No effect exists, apply an effect using the weaponskill ID as the power with a tier of 0.
-        PDefender->StatusEffectContainer->AddStatusEffect(xi::StatusEffect::Skillchain, 0, combined_properties, 0s, 10s, 0, 0, 0);
-        return ActionProcSkillChain::None;
-    }
-
-    std::list<xi::SkillchainType>       resonanceProperties;
-    const std::list<xi::SkillchainType> skillProperties = { static_cast<xi::SkillchainType>(primary), static_cast<xi::SkillchainType>(secondary), static_cast<xi::SkillchainType>(tertiary) };
+    std::list<xi::SkillchainType> resonanceProperties;
 
     // Chainbound active on target
     if (PCBEffect)
     {
-        if (PCBEffect->GetStartTime() + 2s < timer::now())
+        if (PCBEffect->GetStartTime() + 2s < when)
         {
             // Konzen-Ittai
             if (PCBEffect->GetPower() > 1)
@@ -3467,40 +3458,59 @@ auto GetSkillChainEffect(const CBattleEntity* PDefender, uint8 primary, uint8 se
             resonanceProperties.emplace_back(xi::SkillchainType::Reverberation);
             resonanceProperties.emplace_back(xi::SkillchainType::Impaction);
             resonanceProperties.emplace_back(xi::SkillchainType::Compression);
-
-            skillchain = FormSkillchain(resonanceProperties, skillProperties);
         }
-        PDefender->StatusEffectContainer->AddStatusEffect(xi::StatusEffect::Skillchain, 0, combined_properties, 0s, 10s, 0, 0, 0);
-        PDefender->StatusEffectContainer->DelStatusEffect(xi::StatusEffect::Chainbound);
-        PSCEffect = PDefender->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Skillchain, 0);
     }
     // Previous effect exists
-    else if (PSCEffect && PSCEffect->GetStartTime() + 3s < timer::now())
+    else if (PSCEffect && PSCEffect->GetStartTime() + 3s < when)
     {
+        const auto properties = PSCEffect->GetPower();
         if (PSCEffect->GetTier() == 0)
         {
-            if (!PSCEffect->GetPower())
-            {
-                ShowWarning("PSCEffect Power was 0.");
-                return ActionProcSkillChain::None;
-            }
-
             // Previous effect is an opening effect, meaning the power is
             // actually the ID of the opening weaponskill.  We need all 3
             // of the possible skillchain properties on the initial link.
-            const auto properties = PSCEffect->GetPower();
             resonanceProperties.emplace_back(static_cast<xi::SkillchainType>(properties & 0b1111));
             resonanceProperties.emplace_back(static_cast<xi::SkillchainType>((properties >> 4) & 0b1111));
             resonanceProperties.emplace_back(static_cast<xi::SkillchainType>((properties >> 8) & 0b1111));
-            skillchain = FormSkillchain(resonanceProperties, skillProperties);
         }
         else
         {
             // Previous effect is not an opening effect, meaning the power is
             // The skill chain ID resonating.
-            resonanceProperties.emplace_back(static_cast<xi::SkillchainType>(PSCEffect->GetPower()));
-            skillchain = FormSkillchain(resonanceProperties, skillProperties);
+            resonanceProperties.emplace_back(static_cast<xi::SkillchainType>(properties));
         }
+    }
+
+    return resonanceProperties;
+}
+
+auto GetSkillChainEffect(const CBattleEntity* PDefender, uint8 primary, uint8 secondary, uint8 tertiary) -> ActionProcSkillChain
+{
+    CStatusEffect* PSCEffect           = PDefender->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Skillchain, 0);
+    CStatusEffect* PCBEffect           = PDefender->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Chainbound, 0);
+    const auto     combined_properties = primary | (secondary << 4) | (tertiary << 8);
+
+    if (PSCEffect == nullptr && PCBEffect == nullptr)
+    {
+        // No effect exists, apply an effect using the weaponskill ID as the power with a tier of 0.
+        PDefender->StatusEffectContainer->AddStatusEffect(xi::StatusEffect::Skillchain, 0, combined_properties, 0s, 10s, 0, 0, 0);
+        return ActionProcSkillChain::None;
+    }
+
+    const std::list<xi::SkillchainType> skillProperties = { static_cast<xi::SkillchainType>(primary), static_cast<xi::SkillchainType>(secondary), static_cast<xi::SkillchainType>(tertiary) };
+    const auto                          resonance       = GetResonance(PDefender, timer::now());
+    const auto                          skillchain      = FormSkillchain(resonance, skillProperties);
+
+    if (PCBEffect)
+    {
+        PDefender->StatusEffectContainer->AddStatusEffect(xi::StatusEffect::Skillchain, 0, combined_properties, 0s, 10s, 0, 0, 0);
+        PDefender->StatusEffectContainer->DelStatusEffect(xi::StatusEffect::Chainbound);
+        PSCEffect = PDefender->StatusEffectContainer->GetStatusEffect(xi::StatusEffect::Skillchain, 0);
+    }
+    else if (!resonance.empty() && PSCEffect->GetTier() == 0 && !PSCEffect->GetPower())
+    {
+        ShowWarning("PSCEffect Power was 0.");
+        return ActionProcSkillChain::None;
     }
 
     if (!PSCEffect)

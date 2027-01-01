@@ -23,6 +23,8 @@ target_sources(xi_map_lua PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/lua_mobskill.h
     ${CMAKE_CURRENT_SOURCE_DIR}/lua_petskill.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/lua_petskill.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/lua_skillchain_info.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/lua_skillchain_info.h
     ${CMAKE_CURRENT_SOURCE_DIR}/lua_spell.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/lua_spell.h
     ${CMAKE_CURRENT_SOURCE_DIR}/lua_statuseffect.cpp

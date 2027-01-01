@@ -39,6 +39,8 @@ target_sources(xi_map_battle PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/petutils.h
     ${CMAKE_CURRENT_SOURCE_DIR}/puppetutils.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/puppetutils.h
+    ${CMAKE_CURRENT_SOURCE_DIR}/safespot.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/safespot.h
     ${CMAKE_CURRENT_SOURCE_DIR}/serverutils.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/serverutils.h
     ${CMAKE_CURRENT_SOURCE_DIR}/synergyutils.cpp

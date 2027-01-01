@@ -1825,6 +1825,19 @@ auto InstantiateAlly(const xi::ZoneId zoneId, const std::string& name, CInstance
     return PMob;
 }
 
+auto IsAggroLevel(const CMobEntity* PMob, const uint8 playerLevel) -> bool
+{
+    // A mob whose spawn can reach this level aggros whatever the level gap.
+    constexpr int32 anyGapSpawnLevel = 61;
+
+    const auto mobLevel    = static_cast<int32>(PMob->GetMLevel());
+    const auto mobTopLevel = std::max(mobLevel, static_cast<int32>(PMob->m_maxLevel));
+
+    // 6 levels for a mob whose spawn tops out at 1-10, and 1 more for every 10 levels after that.
+    const auto maxLevelGap = 6 + (mobTopLevel - 1) / 10;
+    return mobTopLevel >= anyGapSpawnLevel || mobLevel + maxLevelGap >= static_cast<int32>(playerLevel);
+}
+
 void WeaknessTrigger(CBaseEntity* PTarget, WeaknessType level)
 {
     ActionAnimation animationID = ActionAnimation::None;

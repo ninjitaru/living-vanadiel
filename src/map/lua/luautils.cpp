@@ -46,6 +46,7 @@
 #include <map/lua/lua_loot.h>
 #include <map/lua/lua_mobskill.h>
 #include <map/lua/lua_petskill.h>
+#include <map/lua/lua_skillchain_info.h>
 #include <map/lua/lua_spell.h>
 #include <map/lua/lua_statuseffect.h>
 #include <map/lua/lua_trade_container.h>
@@ -457,6 +458,7 @@ void init(IPP mapIPP, bool isRunningInCI)
     CLuaWeaponSkill::Register();
     CLuaTriggerArea::Register();
     CLuaSpell::Register();
+    lua_skillchain_info::Register();
     CLuaStatusEffect::Register();
     CLuaTradeContainer::Register();
     CLuaTrait::Register();

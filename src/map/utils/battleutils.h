@@ -126,6 +126,7 @@ void FreeMobSkillList();
 void FreePetSkillList();
 
 auto GetSkillChainEffect(const CBattleEntity* PDefender, uint8 primary, uint8 secondary, uint8 tertiary) -> ActionProcSkillChain;
+auto GetResonance(const CBattleEntity* PDefender, timer::time_point when) -> std::list<xi::SkillchainType>;
 auto FormSkillchain(const std::list<xi::SkillchainType>& resonance, const std::list<xi::SkillchainType>& skill) -> xi::SkillchainType;
 auto GetSkillchainTier(xi::SkillchainType skillchain) -> uint8;
 auto GetSkillchainSubeffect(xi::SkillchainType skillchain) -> ActionProcSkillChain;
