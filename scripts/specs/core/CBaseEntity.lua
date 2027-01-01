@@ -1217,9 +1217,9 @@ end
 function CBaseEntity:equipItem(itemID, container, slot)
 end
 
----@param itemID integer
+---@param slotID xi.slot
 ---@return nil
-function CBaseEntity:unequipItem(itemID)
+function CBaseEntity:unequipItem(slotID)
 end
 
 ---@param equipBlock integer

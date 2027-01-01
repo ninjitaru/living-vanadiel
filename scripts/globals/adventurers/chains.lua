@@ -582,6 +582,30 @@ chains.choose = function(adventurer, mind, player, target, fight)
     return steps[1].skill.id
 end
 
+-- What the party asks a player to use right now, or nil
+chains.playersTurn = function(player, target)
+    local fight  = tactics.of(target)
+    local choice = fight and fight.choice
+    local step   = choice and choice.steps and choice.steps[1]
+    if not step or step.who ~= player:getID() or player:getTP() < 1000 then
+        return nil
+    end
+
+    local open = SkillchainInfo.window(target)
+    if choice.isOpen then
+        return open and open.readyIn <= 0 and step.skill.id or nil
+    end
+
+    for _, other in ipairs(choice.steps) do
+        local member = GetPlayerByID(other.who)
+        if not member or member:getTP() < 1000 then
+            return nil
+        end
+    end
+
+    return step.skill.id
+end
+
 -- The spell for a magic burst, or nil: it finishes in time and does the most, or is the cheapest that kills.
 -- spells are { spell, level }.
 chains.findBurst = function(adventurer, mind, target, spells, fight)
@@ -641,15 +665,17 @@ chains.findBurst = function(adventurer, mind, target, spells, fight)
 end
 
 -- Whether there is a skillchain to come before the fight is over. Casters keep their MP for it, because a burst does twice
--- as much with the same MP.
-chains.isComing = function(target, fight)
+-- as much with the same MP. within is how many seconds they would wait for it, or nil for as long as it takes.
+chains.isComing = function(target, fight, within)
     local open = SkillchainInfo.window(target)
     if open then
         return open.level == 0
     end
 
     local choice = fight.choice
-    return choice ~= nil and choice.steps ~= nil and choice.hits[2].at < fight.hp / tactics.pace(fight)
+    return choice ~= nil and
+        choice.steps ~= nil and
+        choice.hits[2].at < math.min(fight.hp / tactics.pace(fight), within or math.huge)
 end
 
 -----------------------------------

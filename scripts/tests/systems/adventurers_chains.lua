@@ -378,9 +378,8 @@ describe('Adventurers and skillchains', function()
 
     it('break it when one strong hit ends the fight', function()
         face({ job = xi.job.WAR, level = 30, mine = xi.item.BRONZE_SWORD, theirs = xi.item.BRONZE_SWORD })
-        AdventurerBody.disengage(adventurerId)
-        tickFor(2)
-        AdventurerBody.attack(adventurerId, mob)
+        assert(adventurer():isEngaged(), 'precondition: it fights')
+
         mob:setHP(20)
         adventurer():setTP(1000)
         player:setTP(0)
@@ -388,8 +387,10 @@ describe('Adventurers and skillchains', function()
         -- Nothing they have links with this one
         stub('xi.adventurers.chains.plan', {})
         mob:addStatusEffect(xi.effect.SKILLCHAIN, { power = 0, tier = 0, subPower = 0, duration = 9, origin = player })
-        local mind = AdventurerBody.mindOf(adventurerId)
-        assert(chains.choose(adventurer(), mind, player, mob, tactics.watch(adventurer(), mob, mind.now + 1)), 'Expected it to hit')
+        local mind  = AdventurerBody.mindOf(adventurerId)
+        local fight = tactics.watch(adventurer(), mob, mind.now + 1)
+        fight.decidedAt = nil
+        assert(chains.choose(adventurer(), mind, player, mob, fight), 'Expected it to hit')
     end)
 
     it('burst magic of the right element', function()

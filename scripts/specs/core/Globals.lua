@@ -713,6 +713,7 @@ SkillchainInfo = {}
 ---@field goHome fun(charId: integer)
 ---@field follow fun(charId: integer, leaderId: integer, distance: number)
 ---@field travel fun(charId: integer, x: number, y: number, z: number)
+---@field fightFrom fun(charId: integer, x: number, y: number, z: number)
 ---@field roam fun(charId: integer, moveOn: boolean)
 ---@field rest fun(charId: integer, on: boolean)
 ---@field leaveParty fun(charId: integer)

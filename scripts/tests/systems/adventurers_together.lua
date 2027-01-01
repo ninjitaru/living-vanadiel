@@ -153,6 +153,16 @@ describe('Adventurers and a player', function()
         assert(fastest > 2 and fastest < 3, string.format('Expected it to run, got %.2f yalms per tick', fastest))
     end)
 
+    it('turn up next to a player they can not walk to', function()
+        create()
+        meet()
+        team()
+        player:setPos(start.x + 30, start.y - 40, start.z, 0)
+        expectWithin(40, 'Expected it to catch up', function()
+            return adventurer():checkDistance(player) < 6
+        end)
+    end)
+
     it('join a fight and help win it', function()
         create()
         meet()

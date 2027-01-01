@@ -98,24 +98,25 @@ constexpr uint8 kLockedAccountStatus = 0;
 // Any fixed port. Real sessions never share the 0.0.0.0/8 address made from a character id
 constexpr uint16 kSessionPort = 1;
 
-constexpr float kRoamRadius       = 20.0f;
-constexpr auto  kMinRest          = 4s;
-constexpr auto  kMaxRest          = 15s;
-constexpr auto  kInviteReplyDelay = 3s;
-constexpr auto  kLoginRetryDelay  = 60s;
-constexpr auto  kCostReportPeriod = 5min;
-constexpr auto  kThinkInterval    = 1s;
-constexpr auto  kLeftAfter        = 3s;    // A player who changes zone is out of the party for a moment
-constexpr auto  kDefaultLegTime   = 5min;  // to cross a zone that nobody is watching
-constexpr float kFallingBehind    = 10.0f; // Yalms behind the player it follows
-constexpr float kCatchUp          = 1.2f;
-constexpr auto  kKeepPartyTime    = 60s; // for a party member to turn up in the next zone
-constexpr auto  kStuckTime        = 90s; // without getting anywhere before it takes the exit regardless
-constexpr float kExitDistance     = 8.0f;
-constexpr float kRepathDistance   = 2.0f;
-constexpr float kMovedDistance    = 0.5f;
-constexpr float kArrivedDistance  = 4.0f; // Less than talkRange in the scripts, or it would stop just out of reach
-constexpr float kHearingDistance  = 20.0f;
+constexpr float kRoamRadius        = 20.0f;
+constexpr auto  kMinRest           = 4s;
+constexpr auto  kMaxRest           = 15s;
+constexpr auto  kInviteReplyDelay  = 3s;
+constexpr auto  kLoginRetryDelay   = 60s;
+constexpr auto  kCostReportPeriod  = 5min;
+constexpr auto  kThinkInterval     = 1s;
+constexpr auto  kLeftAfter         = 3s;    // A player who changes zone is out of the party for a moment
+constexpr auto  kDefaultLegTime    = 5min;  // to cross a zone that nobody is watching
+constexpr float kFallingBehind     = 10.0f; // Yalms behind the player it follows
+constexpr float kCatchUp           = 1.2f;
+constexpr auto  kKeepPartyTime     = 60s; // for a party member to turn up in the next zone
+constexpr auto  kStuckTime         = 90s; // without getting anywhere before it takes the exit regardless
+constexpr float kExitDistance      = 8.0f;
+constexpr float kRepathDistance    = 2.0f;
+constexpr float kMovedDistance     = 0.5f;
+constexpr float kArrivedDistance   = 4.0f; // Less than talkRange in the scripts, or it would stop just out of reach
+constexpr float kFightSpotDistance = 0.7f;
+constexpr float kHearingDistance   = 20.0f;
 
 // Life while nobody is watching. They play about three hours a day, like many people do.
 constexpr auto   kMinStay          = 15min; // before going somewhere else
@@ -128,6 +129,7 @@ constexpr uint8  kFriendGap        = 3; // Levels a friend gets ahead of its pla
 // The jobs a new character can pick
 constexpr uint8 kFirstJob = 1;
 constexpr uint8 kLastJob  = 6;
+constexpr uint8 kTankJob  = 7; // Paladin, which they only are when a party needs someone in front
 
 // One step of a journey: walk to a spot, then leave from there to the next zone
 struct Leg
@@ -205,6 +207,7 @@ struct Adventurer
     position_t                 pathGoal{};
     Maybe<Follow>              follow;
     Maybe<position_t>          destination; // Roams around its anchor without this or follow
+    Maybe<position_t>          fightSpot;   // Where it stands in a fight, as long as it reaches the monster from there
     Companion                  companion;
     position_t                 travelPos{};
     timer::time_point          travelProgress{};
@@ -770,7 +773,16 @@ void move(Adventurer& adventurer, CCharEntity* PChar, const timer::time_point ti
     {
         if (const auto* PTarget = PChar->GetBattleTarget())
         {
-            approach(adventurer, PChar, PTarget->loc.p, PChar->GetMeleeRange(PTarget) * 0.8f, tick);
+            const auto reach = PChar->GetMeleeRange(PTarget) * 0.9f;
+            if (adventurer.fightSpot && distance(*adventurer.fightSpot, PTarget->loc.p) < reach)
+            {
+                approach(adventurer, PChar, *adventurer.fightSpot, kFightSpotDistance, tick);
+            }
+            else
+            {
+                approach(adventurer, PChar, PTarget->loc.p, PChar->GetMeleeRange(PTarget) * 0.8f, tick);
+            }
+
             face(PChar, PTarget->loc.p);
         }
         return;
@@ -1225,7 +1237,7 @@ void leaveParty(const uint32 charId)
 void changeJob(const uint32 charId, const uint8 job)
 {
     auto* PSession = onlineSession(charId);
-    if (PSession == nullptr || job < kFirstJob || job > kLastJob || PSession->PChar->PAI->IsEngaged())
+    if (PSession == nullptr || job < kFirstJob || job > kTankJob || PSession->PChar->PAI->IsEngaged())
     {
         return;
     }
@@ -1933,6 +1945,15 @@ void registerBody()
                           {
                               it->second.follow.reset();
                               it->second.destination = position_t{ x, y, z, 0, 0 };
+                          }
+                      });
+
+    // Where to stand while it fights
+    body.set_function("fightFrom", [](const uint32 charId, const float x, const float y, const float z)
+                      {
+                          if (const auto it = gRoster.find(charId); it != gRoster.end())
+                          {
+                              it->second.fightSpot = position_t{ x, y, z, 0, 0 };
                           }
                       });
 

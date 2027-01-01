@@ -583,7 +583,8 @@ end
 -- What an adventurer carries
 -----------------------------------
 
-local function isWorn(someone, item)
+-- Where someone wears an item, or nil
+local function wornSlot(someone, item)
     for slot = 0, xi.MAX_SLOTID do
         local worn = someone:getEquippedItem(slot)
         if
@@ -592,11 +593,13 @@ local function isWorn(someone, item)
             worn:getSlotID() == item:getSlotID() and
             worn:getLocationID() == item:getLocationID()
         then
-            return true
+            return slot
         end
     end
+end
 
-    return false
+local function isWorn(someone, item)
+    return wornSlot(someone, item) ~= nil
 end
 
 -- Puts on the best of what it carries. Returns whether anything changed.
@@ -632,6 +635,114 @@ gear.wearBest = function(adventurer)
     return changed
 end
 
+-----------------------------------
+-- Borrowed gear
+-----------------------------------
+-- Someone who takes another job because a party needs it has nothing to wear for it. It borrows ordinary equipment of its
+-- level and gives it back after the party. The name on an item tells which ones are borrowed, also after a restart.
+
+local borrowedName = 'Borrowed'
+
+-- What to borrow by job, level and race: { { item, slot } }
+local outfits = {}
+
+-- Something anyone of a level can get: from a shop, a guild, an ordinary monster or a crafter of about that level. Nothing of
+-- high quality and nothing from a boss, a battlefield, a chest or a quest.
+gear.isOrdinary = function(itemId, level)
+    if gear.itemName(itemId):find('%+%d') then
+        return false
+    end
+
+    local source = sources[itemId]
+    for _, drop in ipairs(source.drops or {}) do
+        if not drop[7] and drop[4] <= level + 4 then
+            return true
+        end
+    end
+
+    for _, shop in ipairs(source.shops or {}) do
+        if shop[1] < 1000000 then
+            return true
+        end
+    end
+
+    return source.guilds ~= nil or (source.craft ~= nil and source.craft[2] <= level + 10)
+end
+
+gear.isBorrowed = function(item)
+    return item:getSignature() == borrowedName
+end
+
+gear.giveBack = function(adventurer)
+    for _, item in ipairs(adventurer:getItems()) do
+        if gear.isBorrowed(item) then
+            local itemId = item:getID()
+            local slot   = wornSlot(adventurer, item)
+            if slot then
+                adventurer:unequipItem(slot)
+            end
+
+            adventurer:delItemAt(itemId, 1, item:getLocationID(), item:getSlotID())
+        end
+    end
+end
+
+-- Puts on the best ordinary equipment wherever that beats its own. older leaves out that of the last so many levels.
+gear.borrow = function(adventurer, older)
+    gear.giveBack(adventurer)
+    gear.wearBest(adventurer)
+
+    local level = adventurer:getMainLvl()
+    local key   = string.format('%u %u %u %u', adventurer:getMainJob(), level, adventurer:getRace(), older or 0)
+    local known = outfits[key]
+    if not known then
+        -- Worked out as if it had nothing, so that it suits everyone
+        known = {}
+        for _, slot in ipairs(gear.slots) do
+            for _, itemId in ipairs(candidatesFor(adventurer, slot)) do
+                if
+                    infoOf(itemId).level <= level - (older or 0) and
+                    usable(adventurer, itemId) and
+                    gear.isOrdinary(itemId, level)
+                then
+                    table.insert(known, { item = itemId, slot = slot, score = gear.score(adventurer, itemId, slot) })
+                end
+            end
+        end
+
+        table.sort(known, function(a, b)
+            if a.score == b.score then
+                return a.item < b.item
+            end
+
+            return a.score > b.score
+        end)
+
+        outfits[key] = known
+    end
+
+    local done = {}
+    for _, slot in ipairs(gear.slots) do
+        for _, entry in ipairs(known) do
+            if entry.slot == slot and not done[slot] then
+                local blocked = slot == xi.slot.SUB and holdsTwoHanded(adventurer)
+                local other   = twin[slot] and adventurer:getEquipID(twin[slot]) == entry.item
+                if blocked or entry.score <= wornScore(adventurer, slot) * 1.02 + 0.2 then
+                    done[slot] = true
+                elseif not other and not adventurer:hasItem(entry.item) then
+                    adventurer:addItem({ id = entry.item, signature = borrowedName, silent = true })
+                    adventurer:equipItem(entry.item, nil, slot)
+                    done[slot] = true
+                end
+            end
+        end
+    end
+end
+
+-----------------------------------
+-- What it has to give away
+-----------------------------------
+
 gear.canTrade = function(itemId)
     return bit.band(GetItemFlagsByID(itemId), xi.itemFlag.EXCLUSIVE) == 0
 end
@@ -646,6 +757,7 @@ gear.findGift = function(adventurer, player, refused)
             not refused[itemId] and
             not player:hasItem(itemId) and
             not isWorn(adventurer, item) and
+            not gear.isBorrowed(item) and
             gear.improves(player, itemId)
         then
             return itemId
@@ -664,6 +776,7 @@ gear.findJunk = function(adventurer, keep)
             item:getSlotID() > 0 and
             not useful and
             not keep(itemId) and
+            not gear.isBorrowed(item) and
             not isWorn(adventurer, item)
         then
             table.insert(junk, item:getSlotID())
@@ -678,6 +791,16 @@ gear.spare = function(someone, itemId)
     local count = someone:getItemCount(itemId)
     for slot = 0, xi.MAX_SLOTID do
         if someone:getEquipID(slot) == itemId then
+            count = count - 1
+        end
+    end
+
+    for _, item in ipairs(someone:getItems()) do
+        if
+            item:getID() == itemId and
+            gear.isBorrowed(item) and
+            not isWorn(someone, item)
+        then
             count = count - 1
         end
     end

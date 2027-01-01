@@ -4,11 +4,14 @@
 -- skill really did. Every choice is played through in a small forecast, and the one that ends the fight first wins, as long
 -- as nobody falls before that.
 -----------------------------------
+require('scripts/globals/adventurers/roles')
+-----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
 xi.adventurers.tactics = xi.adventurers.tactics or {}
 
 local tactics = xi.adventurers.tactics
+local roles   = xi.adventurers.roles
 
 local window     = 15   -- Seconds to look back
 local leastTime  = 4    -- Seconds before it trusts what it saw
@@ -18,6 +21,7 @@ local beatTime   = 3.5  -- Seconds from one weapon skill of a skillchain to the 
 local burstAfter = 3    -- Seconds from a skillchain to the burst on it
 local careful    = 0.8  -- Part of the expected damage to count on, because some of it misses
 local idleTp     = 0.6  -- Part of a weapon skill that is lost when its TP comes on top of 1000
+local badCast    = 4500 -- Milliseconds. Spells that take this long hurt.
 local forgetTime = 60   -- Seconds after a fight
 
 -- [monster id] = what is known about the fight against it
@@ -105,6 +109,25 @@ tactics.weaponSkillDamage = function(fighter, skill)
     return pointsOf(skill) * (entry.perPoint or (10 + fighter:getWeaponDmg() * 2.5) / 120)
 end
 
+-- Everyone can see what a monster starts to cast
+local function listenToMonster(target)
+    target:addListener('MAGIC_START', 'ADVENTURER_TACTICS', function(monster, victim, spell)
+        local fight = fights[monster:getID()]
+        if fight and spell then
+            -- Once it has shown one that hits everyone, that is the one to wait for
+            fight.casts     = true
+            fight.hasArea   = fight.hasArea or spell:isAoE()
+            fight.element   = spell:getSkillType() == xi.skill.ELEMENTAL_MAGIC and spell:getElement() or fight.element
+            fight.isBadCast = spell:isAoE() or (not fight.hasArea and spell:getCastTime() >= badCast)
+        end
+    end)
+end
+
+-- Whether it is casting something that hurts a lot, which is worth stopping
+tactics.isBadCast = function(fight, target)
+    return fight.isBadCast == true and target:getCurrentAction() == xi.action.category.MAGIC_CASTING
+end
+
 local function membersOf(adventurer)
     local list = {}
     for _, member in pairs(adventurer:getParty()) do
@@ -115,6 +138,9 @@ local function membersOf(adventurer)
 
     return list
 end
+
+-- Everyone of the party who is here and alive
+tactics.near = membersOf
 
 -- Looks at the fight once a second, whoever asks first
 tactics.watch = function(adventurer, target, now)
@@ -127,12 +153,14 @@ tactics.watch = function(adventurer, target, now)
             end
         end
 
-        fight      = { since = now, seenAt = now - 1, hp = target:getHP(), dealt = {}, members = {}, cures = {} }
+        fight      = { since = now, seenAt = now - 1, hp = target:getHP(), dealt = {}, members = {}, cures = {}, claims = {}, tries = {} }
         fights[id] = fight
+        listenToMonster(target)
     end
 
     -- Never kept for later, because someone may leave in the meantime
     fight.list = membersOf(adventurer)
+    fight.tank = roles.tankOf(fight.list)
     if fight.seenAt >= now then
         return fight
     end
@@ -160,6 +188,11 @@ end
 
 local function timeOf(fight)
     return math.min(fight.seenAt - fight.since, window)
+end
+
+-- What is known about the fight against a monster, or nil
+tactics.of = function(target)
+    return fights[target:getID()]
 end
 
 -- HP a second that the monster loses
@@ -211,8 +244,12 @@ local function tpPace(fight, fighter)
     return gained / seconds
 end
 
--- Seconds until someone can use a weapon skill
+-- Seconds until someone can use a weapon skill. Never for those who keep their distance.
 tactics.timeToTp = function(fight, fighter)
+    if not fighter:isEngaged() then
+        return math.huge
+    end
+
     return math.max(0, 1000 - fighter:getTP()) / tpPace(fight, fighter)
 end
 
@@ -377,15 +414,20 @@ tactics.chooseCure = function(fight, adventurer, comfort, range, now)
     return found, found and isInDanger(found, foundWhen)
 end
 
--- Whether nobody can cure any more. Then it is a race, and saving anything for later makes no sense.
-tactics.isRace = function(fight, healers)
+-- Whether every healer has less than some percentage of MP left
+tactics.areHealersBelow = function(fight, healers, percent)
     for _, member in ipairs(fight.list) do
-        if healers[member:getMainJob()] and member:getMPP() >= 10 then
+        if healers[member:getMainJob()] and member:getMPP() >= percent then
             return false
         end
     end
 
     return true
+end
+
+-- Whether nobody can cure any more. Then it is a race, and saving anything for later makes no sense.
+tactics.isRace = function(fight, healers)
+    return tactics.areHealersBelow(fight, healers, 10)
 end
 
 -- So that two healers do not cure the same one
