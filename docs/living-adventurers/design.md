@@ -137,6 +137,7 @@ delay and how well the job knows that weapon.
 |---|---|
 | Shop, guild, common monster | Get it themselves |
 | Sparks of Eminence | Trade them for it themselves, or tell you who has it and how many you have. They earn 400 an hour |
+| Domain Points | From the strong monsters in Escha - Ru'Aun. They buy from Zurim and have curses lifted, or tell you what you lack. They earn 10 an hour |
 | A.M.A.N. Trove, item level 119 | Get something from it about every 12 days. Tell you how to get in |
 | Quest | Do it themselves if it is one of the 23 in `quest_steps.lua`. Tell you about the others |
 | Craft | Make it, or ask on the notice board |

@@ -51,13 +51,23 @@ local function stepsOf(log, questId)
     return questSteps[log] and questSteps[log][questId]
 end
 
+local function isComplete(player, way)
+    return gear.questStatus(player, way.log, way.quest) == xi.questStatus.QUEST_COMPLETED
+end
+
+-- What somebody in a quest wants from this player, or nil
+local function tradeOf(player, step)
+    local other = step.instead
+    return other and player:getCharVar(other.var[1]) == other.var[2] and other.trade or step.trade
+end
+
 -- Whether someone could do this quest from start to end: nil, or why not
 helping.obstacle = function(player, way)
     local steps = stepsOf(way.log, way.quest)
     if not steps or not steps.together then
         return 'I know who to talk to, but not every step of it.'
-    elseif player:hasCompletedQuest(way.log, way.quest) then
-        return 'You did that one already.'
+    elseif isComplete(player, way) then
+        return steps.gives and string.format('You have %s already.', gear.oneOf(steps.gives)) or 'You did that one already.'
     end
 
     for _, quest in ipairs(steps.after or {}) do
@@ -84,7 +94,7 @@ helping.findFor = function(player)
             for _, way in ipairs(upgrade.ways) do
                 if way.kind == 'quest' and not helping.obstacle(player, way) then
                     local effort  = work.effortOf(player, { zone = zone }, way, upgrade.item)
-                    local started = player:getQuestStatus(way.log, way.quest) == xi.questStatus.QUEST_ACCEPTED
+                    local started = gear.questStatus(player, way.log, way.quest) == xi.questStatus.QUEST_ACCEPTED
                     local value   = effort and upgrade.gain / effort * (started and 100 or 1) or 0
                     if value > bestValue then
                         best      = way
@@ -135,13 +145,16 @@ end
 -- What they have to bring for the steps that are left: item, how many
 local function missingItem(player, steps, stage)
     for index = stage, #steps.together do
-        for _, entry in ipairs(steps.together[index].trade or {}) do
-            if
-                entry[1] ~= 'gil' and
-                not (steps.given and steps.given[entry[1]]) and
-                player:getItemCount(entry[1]) < entry[2]
-            then
-                return entry[1], entry[2]
+        local step = steps.together[index]
+        for _, list in ipairs({ step.show or {}, tradeOf(player, step) or {} }) do
+            for _, entry in ipairs(list) do
+                if
+                    entry[1] ~= 'gil' and
+                    not (steps.given and steps.given[entry[1]]) and
+                    player:getItemCount(entry[1]) < entry[2]
+                then
+                    return entry[1], entry[2]
+                end
             end
         end
     end
@@ -182,32 +195,34 @@ local function gather(adventurer, mind, player, quest, itemId, count)
 end
 
 -- 'Talk to Glenne.' or 'Trade 3 Lizard Skin to Hanaa Punaa.'
-local function describeStep(steps, stage)
+local function describeStep(player, steps, stage)
     local step  = steps.together[stage]
+    local trade = tradeOf(player, step)
     local npc   = steps.visit[step.visit][2]
     local place = things[npc] and string.format('the %s', string.gsub(gear.pretty(npc), '%d', '')) or gear.pretty(npc)
     if string.match(npc, '^qm%d*$') then
         place = 'the ??? here'
     end
 
-    if step.trade and step.trade[1][1] == 'gil' then
-        return string.format('Trade %u gil to %s.', step.trade[1][2], place)
-    elseif step.trade then
-        return string.format('Trade %s to %s.', crafting.listItems(step.trade), place)
+    if trade and trade[1][1] == 'gil' then
+        return string.format('Trade %u gil to %s.', trade[1][2], place)
+    elseif trade then
+        return string.format('Trade %s to %s.', crafting.listItems(trade), place)
     end
 
     local last    = steps.together[stage - 1]
     local isAgain = last and last.visit == step.visit and not last.trade
     local isThing = things[npc] or string.match(npc, '^qm%d*$') or string.sub(npc, 1, 1) == '_'
     local text    = string.format('%s %s%s. If there is a question, say yes.', isThing and 'Take a look at' or 'Talk to', place, isAgain and ' again' or '')
+    text          = step.tip and string.format('%s %s', text, step.tip) or text
     return step.later and string.format('Leave this area for a moment and come back. Then: %s', text) or text
 end
 
 helping.isStepDone = function(player, way, step)
     if step.ends then
-        return player:hasCompletedQuest(way.log, way.quest)
+        return isComplete(player, way)
     elseif step.starts then
-        return player:getQuestStatus(way.log, way.quest) ~= xi.questStatus.QUEST_AVAILABLE
+        return gear.questStatus(player, way.log, way.quest) ~= xi.questStatus.QUEST_AVAILABLE
     elseif step.key then
         return player:hasKeyItem(step.key)
     elseif step.item then
@@ -481,7 +496,7 @@ helping.lead = function(adventurer, mind, player)
 
     local way   = quest.way
     local steps = stepsOf(way.log, way.quest)
-    if player:hasCompletedQuest(way.log, way.quest) then
+    if isComplete(player, way) then
         finish(adventurer, mind, player, way)
         return false
     end
@@ -510,7 +525,7 @@ helping.lead = function(adventurer, mind, player)
         return false
     end
 
-    remind(mind, quest, describeStep(steps, quest.stage))
+    remind(mind, quest, describeStep(player, steps, quest.stage))
 
     -- Go there ahead of the player, but not out of sight
     local toNpc    = adventurer:checkDistance(npc)

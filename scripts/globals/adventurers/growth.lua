@@ -19,6 +19,7 @@ local pointsPerHour  = 4
 local mostPointsOnce = 2100 -- All there is to buy for one job
 local sparksPerHour  = 400  -- Like someone who does a few goals a day, so that a full set takes two or three days
 local mostSparks     = 99999
+local domainPerHour  = 10   -- Domain Points, like someone who joins a few hunts in Escha a day
 
 -- Everyone in a kind shares these, after what their job wants
 local shared =
@@ -250,6 +251,7 @@ growth.grow = function(adventurer, hours)
         adventurer:addKeyItem(xi.keyItem.JOB_BREAKER)
     end
 
+    adventurer:addCurrency('domain_points', math.floor(hours * domainPerHour), mostSparks)
     local points = math.min(math.floor(hours * pointsPerHour), mostPointsOnce)
     while points > 0 do
         local part = math.min(points, 500)

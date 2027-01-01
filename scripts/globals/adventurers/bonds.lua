@@ -212,6 +212,18 @@ bonds.catchUp = function(adventurer, mind)
     travel.learn(adventurer)
     bonds.findGear(adventurer, isNew and #gear.slots or math.min(math.ceil(hours / 2), 8))
     bonds.tryTrove(adventurer, hours)
+    bonds.tryHunts(adventurer)
+end
+
+-- One piece of the best armor whenever it has the Domain Points for an abjuration. The ore and the crafter come with the hunt.
+bonds.tryHunts = function(adventurer)
+    local item, price = gear.fromHunts(adventurer)
+    if item and adventurer:getFreeSlotsCount() >= 5 then
+        adventurer:delCurrency('domain_points', price)
+        adventurer:addItem({ id = item, silent = true })
+        gear.wearBest(adventurer)
+        company.remember(adventurer, nil, 'found', gear.oneOf(item))
+    end
 end
 
 -- The best there is at the highest level comes from the trove, now and then
@@ -247,6 +259,8 @@ bonds.findGear = function(adventurer, pieces)
                     adventurer:delGil(math.min(way.price, adventurer:getGil()))
                 elseif way.sparks then
                     adventurer:delCurrency('spark_of_eminence', way.sparks)
+                elseif way.points then
+                    adventurer:delCurrency('domain_points', way.points)
                 end
 
                 adventurer:addItem({ id = upgrade.item, silent = true })

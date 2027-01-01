@@ -2,7 +2,7 @@
 -- Quests for gear that adventurers can do on their own: the answer that accepts the quest, the answer to everything
 -- after that, whom to visit in turn, and the quests that have to be done first.
 -- together is how a player does it: whom to visit, what to trade, and how to tell that it worked. later means they have to
--- leave the area in between, and given are the things they get on the way.
+-- leave the area in between, and given are the things they get on the way. show is what they have to carry to get there.
 -- Each of these was done with its own script, and scripts/tests/systems/unattended_quests.lua does them all again.
 -----------------------------------
 return
@@ -15,6 +15,48 @@ return
         [xi.questLog.JEUNO      ] = xi.fameArea.JEUNO,
         [xi.questLog.OTHER_AREAS] = xi.fameArea.SELBINA_RABAO,
         [xi.questLog.OUTLANDS   ] = xi.fameArea.NORG,
+    },
+
+    -- These are in no quest log. It is over once they have what it gives, and can be done again when that is gone.
+    favour =
+    {
+        ['SAHAGIN_KEY'] =
+        {
+            gives    = xi.item.SAHAGIN_KEY,
+            progress = 'SahaginKeyProgress',
+            accept   = 0,
+            answer   = 0,
+            visit    =
+            {
+                { xi.zone.NORG, 'Gimb' },
+                { xi.zone.SEA_SERPENT_GROTTO, 'Bou_the_Righteous' },
+                { xi.zone.SEA_SERPENT_GROTTO, 'Hurr_the_Betrayer' },
+            },
+            together =
+            {
+                { visit = 1, var = { 'SahaginKeyProgress', 1 } },
+                {
+                    visit = 2,
+                    var   = { 'SahaginKeyProgress', 2 },
+                    show  = { { xi.item.GOLD_BEASTCOIN, 1 } },
+                    tip   = 'Bou is behind the Gold Door. Check that door until it asks for a Gold Beastcoin, then trade it one. You keep the coin.',
+                },
+                {
+                    visit = 3,
+                    var   = { 'SahaginKeyItems', 1 },
+                    show  = { { xi.item.SILVER_BEASTCOIN, 1 } },
+                    tip   = 'Hurr is behind the Silver Door. Check that door until it asks for a Silver Beastcoin, then trade it one. You keep the coin.',
+                },
+                {
+                    visit = 3,
+                    trade = { { xi.item.MYTHRIL_BEASTCOIN, 3 }, { xi.item.NORG_SHELL, 1 } },
+                    ends  = true,
+
+                    -- For another key Hurr may want something else, and says so in the step before
+                    instead = { var = { 'SahaginKeyItems', 2 }, trade = { { xi.item.GOLD_BEASTCOIN, 1 }, { xi.item.NORG_SHELL, 1 } } },
+                },
+            },
+        },
     },
 
     [xi.questLog.SANDORIA] =

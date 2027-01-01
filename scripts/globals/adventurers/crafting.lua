@@ -133,6 +133,22 @@ crafting.recipeFor = function(itemId, someone)
     return best
 end
 
+-- The easiest recipe that makes this when it comes out better than usual
+crafting.luckyRecipeFor = function(itemId)
+    if not byResult then
+        load()
+    end
+
+    local best
+    for _, recipe in ipairs(byResult[itemId] or {}) do
+        if recipe.item ~= itemId and (not best or recipe.skill < best.skill) then
+            best = recipe
+        end
+    end
+
+    return best
+end
+
 -- "3 Copper Ore, Tin Ore"
 crafting.listItems = function(list)
     local names = {}

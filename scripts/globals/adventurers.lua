@@ -10,6 +10,7 @@ require('scripts/globals/adventurers/bonds')
 require('scripts/globals/adventurers/chains')
 require('scripts/globals/adventurers/company')
 require('scripts/globals/adventurers/crafting')
+require('scripts/globals/adventurers/escha')
 require('scripts/globals/adventurers/gear')
 require('scripts/globals/adventurers/growth')
 require('scripts/globals/adventurers/helping')
@@ -1196,6 +1197,27 @@ local function followAcross(adventurer, mind)
     return true
 end
 
+-- Whether someone has what they agreed to get
+local function hasPlanned(someone, plan, count)
+    return count >= plan.count and (not plan.points or someone:getCurrency('domain_points') >= plan.points)
+end
+
+-- The monster they agreed on, or the closest of the strong ones in Escha, because each of them will do
+local function findPlanned(adventurer, plan)
+    local best
+    local bestAway = math.huge
+    for name in pairs(plan.hunt and xi.eschaHunts.monsters or { [plan.name] = true }) do
+        local prey = AdventurerBody.findPrey(adventurer:getID(), settings.searchRange, xi.mobDifficulty.TOO_WEAK, xi.mobDifficulty.INCREDIBLY_TOUGH, 0, 0, name)
+        local away = prey and adventurer:checkDistance(prey) or math.huge
+        if away < bestAway then
+            best     = prey
+            bestAway = away
+        end
+    end
+
+    return best
+end
+
 -- Looks for the monster they agreed on. Returns whether it leads the way.
 local function leadToPrey(adventurer, mind, companion)
     local plan = mind.notes.plan
@@ -1203,15 +1225,16 @@ local function leadToPrey(adventurer, mind, companion)
         return false
     end
 
-    if plan.mine and gear.spare(adventurer, plan.item) >= plan.count then
+    local isMet = hasPlanned(plan.mine and adventurer or companion, plan, plan.mine and gear.spare(adventurer, plan.item) or companion:getItemCount(plan.item))
+    if isMet and plan.mine then
         mind.notes.plan = nil
         helping.thank(adventurer, mind, companion, plan)
         return false
-    elseif not plan.mine and companion:getItemCount(plan.item) >= plan.count then
+    elseif isMet then
         mind.notes.plan = nil
         bonds.add(mind, 5)
         company.remember(adventurer, companion, 'hunt', gear.itemName(plan.item))
-        talk.speak(mind, string.format('There it is, your %s! That was worth it.', gear.itemName(plan.item)))
+        talk.speak(mind, plan.count > 0 and string.format('There it is, your %s! That was worth it.', gear.itemName(plan.item)) or 'That is enough Domain Points. Zurim in Norg takes them.')
         return false
     end
 
@@ -1220,7 +1243,7 @@ local function leadToPrey(adventurer, mind, companion)
     end
 
     local id   = adventurer:getID()
-    local prey = AdventurerBody.findPrey(id, settings.searchRange, xi.mobDifficulty.TOO_WEAK, xi.mobDifficulty.INCREDIBLY_TOUGH, 0, 0, plan.name)
+    local prey = findPlanned(adventurer, plan)
     if not prey then
         if mind.now >= (mind.nextPreyNews or 0) then
             mind.nextPreyNews = mind.now + 300
@@ -1692,7 +1715,7 @@ local function runErrand(adventurer, mind)
     end
 
     work.helpOthers(adventurer, mind)
-    if mind.travels then
+    if mind.travels or xi.adventurers.escha.leave(adventurer) then
         return
     end
 

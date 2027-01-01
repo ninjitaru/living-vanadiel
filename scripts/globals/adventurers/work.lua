@@ -123,6 +123,19 @@ local function approach(adventurer, name)
     return npc, true
 end
 
+-- For those who take something else than gil
+local function payWith(adventurer, currency, price, item)
+    if
+        adventurer:getCurrency(currency) < price or
+        not adventurer:addItem({ id = item, silent = true })
+    then
+        return 'failed'
+    end
+
+    adventurer:delCurrency(currency, price)
+    return 'busy'
+end
+
 local function goShopping(adventurer, mind, way, item, count)
     local id            = adventurer:getID()
     local keeper, there = approach(adventurer, way.npc)
@@ -142,15 +155,9 @@ local function goShopping(adventurer, mind, way, item, count)
     end
 
     if way.kind == 'sparks' then
-        if
-            adventurer:getCurrency('spark_of_eminence') < way.sparks or
-            not adventurer:addItem({ id = item, silent = true })
-        then
-            return 'failed'
-        end
-
-        adventurer:delCurrency('spark_of_eminence', way.sparks)
-        return 'busy'
+        return payWith(adventurer, 'spark_of_eminence', way.sparks, item)
+    elseif way.kind == 'domain' then
+        return payWith(adventurer, 'domain_points', way.points, item)
     end
 
     -- No more than it can pay for
@@ -336,7 +343,7 @@ local function doQuest(adventurer, mind, wish)
     local way    = wish.way
     local steps  = questSteps[way.log][way.quest]
     local trades = tradesOf(way)
-    local status = adventurer:getQuestStatus(way.log, way.quest)
+    local status = gear.questStatus(adventurer, way.log, way.quest)
     if status == xi.questStatus.QUEST_COMPLETED then
         return adventurer:hasItem(wish.item) and 'done' or 'failed'
     end
@@ -390,7 +397,7 @@ local function questEffort(adventurer, mind, way)
     local area  = questSteps.fame[way.log]
     if
         not steps or
-        adventurer:getQuestStatus(way.log, way.quest) == xi.questStatus.QUEST_COMPLETED or
+        gear.questStatus(adventurer, way.log, way.quest) == xi.questStatus.QUEST_COMPLETED or
         (area and adventurer:getFameLevel(area) < way.fame)
     then
         return nil
@@ -457,19 +464,92 @@ local function craftEffort(adventurer, itemId)
     return total
 end
 
--- How much work a quest or a craft is, or nil if it cannot do that
+-- It has to make the cursed piece itself. Nobody gives their ore away.
+local function abjurationEffort(adventurer, way)
+    local total = 15
+    if way.missing then
+        return nil
+    elseif gear.spare(adventurer, way.trades[1]) == 0 then
+        local _, effort = gear.easiestWay(adventurer, way.trades[1])
+        if not effort then
+            return nil
+        end
+
+        total = total + effort
+    end
+
+    if gear.spare(adventurer, way.trades[2]) == 0 then
+        local recipe = crafting.recipeFor(way.trades[2])
+        local effort = recipe and crafting.canMake(adventurer, recipe) and craftEffort(adventurer, way.trades[2])
+        if not effort then
+            return nil
+        end
+
+        total = total + effort
+    end
+
+    return total
+end
+
+-- How much work a quest, a craft or an abjuration is, or nil if it cannot do that
 work.effortOf = function(adventurer, mind, way, itemId)
     if way.kind == 'quest' then
         return questEffort(adventurer, mind, way)
     elseif way.kind == 'craft' then
         return craftEffort(adventurer, itemId)
+    elseif way.kind == 'abjuration' then
+        return abjurationEffort(adventurer, way)
     end
+end
+
+-- Makes the cursed piece, buys the abjuration, and takes both to the one who lifts the curse
+local function liftCurse(adventurer, mind, wish)
+    local way    = wish.way
+    wish.memory  = wish.memory or {}
+    wish.recipe  = wish.recipe or crafting.recipeFor(way.trades[2])
+    local recipe = wish.recipe
+    if
+        recipe and
+        recipe.better ~= way.trades[2] and
+        gear.spare(adventurer, recipe.better) > 0
+    then
+        -- It came out better than planned, and so will the armor
+        way.trades = { way.trades[1], recipe.better }
+        wish.item  = gear.fromAbjuration(way.trades[1], recipe.better) or wish.item
+    end
+
+    if gear.spare(adventurer, way.trades[2]) == 0 then
+        if not recipe or not adventurer:hasItem(recipe.crystal) then
+            return 'failed'
+        end
+
+        local result = fetchAll(adventurer, mind, needsFor(recipe, 1), wish.memory)
+        return result == 'done' and makeOne(adventurer, mind, recipe) or result
+    end
+
+    local result = fetchAll(adventurer, mind, { { way.trades[1], 1 } }, wish.memory)
+    if result ~= 'done' then
+        return result
+    elseif mind.zone ~= way.zone then
+        return travel.go(adventurer, way.zone) and 'busy' or 'failed'
+    end
+
+    local npc, there = approach(adventurer, way.npc)
+    if npc then
+        wish.asked = (wish.asked or 0) + 1
+        AdventurerBody.pick(adventurer:getID(), 0)
+        AdventurerBody.tradeNpc(adventurer:getID(), npc, { { way.trades[1], 1 }, { way.trades[2], 1 } })
+    end
+
+    return (npc or there) and (wish.asked or 0) < 5 and 'busy' or 'failed'
 end
 
 work.getGear = function(adventurer, mind, wish)
     local kind = wish.way.kind
     if kind == 'quest' then
         return doQuest(adventurer, mind, wish)
+    elseif kind == 'abjuration' then
+        return liftCurse(adventurer, mind, wish)
     elseif kind ~= 'craft' then
         return fetch(adventurer, mind, { item = wish.item, count = 1, way = wish.way })
     end

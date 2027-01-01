@@ -514,6 +514,13 @@ void planUnseen(Adventurer& adventurer, const timer::time_point tick)
 
     adventurer.nextPlanAt = tick + minutes(kMinStay, kMaxStay);
 
+    // No zone line leads out of there, see scripts/globals/adventurers/escha.lua
+    if (adventurer.zoneId == xi::ZoneId::EschaRuaun)
+    {
+        setTrip(adventurer, { Leg{ .from = adventurer.zoneId, .start = {}, .to = xi::ZoneId::MisareauxCoast, .arrival = { -57.4f, -21.5f, 568.9f, 0, 160 }, .seconds = 60 } });
+        return;
+    }
+
     const bool special = adventurer.homeZone != xi::ZoneId::Unknown;
     if (special && adventurer.bonds.empty())
     {

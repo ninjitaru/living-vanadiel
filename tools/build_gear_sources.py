@@ -2,7 +2,7 @@
 """Writes scripts/globals/adventurers/gear_sources.lua: every known way to get each piece of equipment, and everything
 that recipes, quests and chests ask for. Also writes recipes.lua next to it.
 
-Reads monster drops, shops, guilds, quests, battlefields, chests and recipes. Run it again after any of those change:
+Reads monster drops, shops, guilds, quests, battlefields, chests, abjurations, fishing and recipes. Run it again after any of those change:
 
     python3 tools/build_gear_sources.py
 """
@@ -75,6 +75,19 @@ def zone_name(folder):
     return folder.lower().replace("-", "_").replace("[", "").replace("]", "")
 
 
+# Quests that are in no quest log. Their steps are in quest_steps.lua, under 'favour'.
+FAVOURS = [
+    {
+        "gives": "SAHAGIN_KEY",
+        "title": "The Sahagin Key",
+        "npc": "Gimb",
+        "zone": "norg",
+        "trades": [("MYTHRIL_BEASTCOIN", 3), ("NORG_SHELL", 1)],
+        "items": ["SAHAGIN_KEY", "MYTHRIL_BEASTCOIN", "NORG_SHELL", "GOLD_BEASTCOIN", "SILVER_BEASTCOIN"],
+    },
+]
+
+
 class Sources:
     def __init__(self):
         self.zones = {name.lower(): value for name, value in read_enum("scripts/enum/zone.codegen.lua").items()}
@@ -87,6 +100,11 @@ class Sources:
         for row in self.recipes:
             self.wanted.update(int(value) for value in [row[11], *row[13:22]] if value != "0")
         self.wanted.update(self.items[name] for name in re.findall(r"xi\.item\.(\w+_KEY)\b", self.treasure))
+        self.abjurations = self.read_rows_of_five()
+        self.wanted.update(item for row in self.abjurations for item in row)
+        hunts = re.findall(r"^    \['(\w+)'\s*\] = \{ points", read("scripts/globals/escha_hunts.lua"), re.M)
+        self.hunts = {("escha_ruaun", name) for name in hunts}
+        self.wanted.update(self.items[name] for favour in FAVOURS for name in favour["items"])
         self.wanted.update(quest_item for quest_item in self.quest_items() if quest_item != 65535)
         self.names = {}
         for row in rows("sql/item_basic.sql", "item_basic"):
@@ -99,6 +117,12 @@ class Sources:
         }
         self.npcs = {}
         self.found = defaultdict(lambda: defaultdict(list))
+
+    def read_rows_of_five(self):
+        """What Alphollon C Meriard takes and gives: abjuration, cursed piece, better cursed piece, result, better result."""
+        text = re.sub(r"--[^\n]*", "", read("scripts/globals/abjurations.lua"))
+        items = [self.items[name] for name in re.findall(r"xi\.item\.(\w+)", text)]
+        return [items[index : index + 5] for index in range(0, len(items), 5)]
 
     def quest_items(self):
         for path in (ROOT / "scripts/quests").glob("**/*.lua"):
@@ -160,7 +184,8 @@ class Sources:
                     continue
 
                 spawn_types = (template.get("attributes") or {}).get("spawn", {}).get("type") or []
-                if "scripted" in spawn_types:
+                is_hunt = (path.parent.name, scripts[name]) in self.hunts
+                if "scripted" in spawn_types and not is_hunt:
                     continue
 
                 low = min(level[0] for level in levels[name])
@@ -170,7 +195,7 @@ class Sources:
                     item_id = self.names.get(str(item))
                     if item_id and chance > 0 and high > 0:
                         shown = template.get("display_name") or name
-                        self.found[item_id]["drops"].append((notorious, -chance, zone_id, shown, scripts[name], low, high))
+                        self.found[item_id]["drops"].append((notorious, -chance, zone_id, shown, scripts[name], low, high, is_hunt))
 
     def read_shops(self):
         stock = re.compile(r"\{\s*xi\.item\.(\w+)\s*,\s*(\d+)")
@@ -200,6 +225,67 @@ class Sources:
                     for zone, npc in SPARKS_SHOPS:
                         position = self.npc_position(zone, npc)
                         self.found[int(item_id)]["sparks"].append((int(cost), self.zones[zone], npc, position))
+
+    def read_abjurations(self):
+        zone = "northern_san_doria"
+        position = self.npc_position(zone, "Alphollon_C_Meriard")
+        for abjuration, cursed, better_cursed, result, better in self.abjurations:
+            for item, piece in {result: cursed, better: better_cursed}.items():
+                self.found[item]["abjurations"].append((abjuration, piece, self.zones[zone], "Alphollon_C_Meriard", position))
+
+    def read_domain(self):
+        """What Zurim takes Domain Points for."""
+        position = self.npc_position("norg", "Zurim")
+        for item, cost in re.findall(r"item = xi\.item\.(\w+), cost = (\d+)", read("scripts/zones/Norg/npcs/Zurim.lua")):
+            item_id = self.items[item]
+            if item_id in self.wanted:
+                self.found[item_id]["domain"].append((int(cost), self.zones["norg"], "Zurim", position))
+
+    def read_favours(self):
+        for favour in FAVOURS:
+            trades = [(self.items[name], count) for name, count in favour["trades"]]
+            entry = (None, lua_string(favour["gives"]), favour["title"], favour["npc"], self.zones[favour["zone"]], 0, 1, trades)
+            self.found[self.items[favour["gives"]]]["quests"].append(entry)
+
+    def read_fishing(self):
+        """Where each thing bites, and the fishing skill it is made for."""
+        fish = {}
+        for row in rows("sql/fishing_fish.sql", "fishing_fish"):
+            if int(row[0]) in self.wanted and row[-3] == "0" and row[-1] == "0":
+                fish[row[0]] = int(row[2])
+
+        groups = defaultdict(set)
+        for group, item, *_ in rows("sql/fishing_group.sql", "fishing_group"):
+            groups[group.strip()].add(item.strip())
+
+        for zone, _, group in rows("sql/fishing_catch.sql", "fishing_catch"):
+            for item in groups[group.strip()] & fish.keys():
+                self.found[int(item)]["fishing"].append((int(zone), fish[item]))
+
+    def missing_for(self):
+        """A function that tells what nobody can get for a crafted thing, or None."""
+        known = {item for item, ways in self.found.items() if set(ways) - {"craft", "abjurations"}}
+        known |= {int(row[11]) for row in self.recipes}
+        makes = []
+        for row in self.recipes:
+            makes.append(({int(row[21]), int(row[22])}, {int(value) for value in row[13:21] if value != "0"}))
+
+        before = -1
+        while len(known) != before:
+            before = len(known)
+            for results, needs in makes:
+                if needs <= known:
+                    known |= results
+
+        def find(item, seen=frozenset()):
+            if item in known:
+                return None
+            for results, needs in makes:
+                if item in results and item not in seen:
+                    return find(min(needs - known), seen | {item})
+            return item
+
+        return find
 
     def read_trove(self):
         """Chests of the A.M.A.N. Trove. The chance is for one chest of a Mars Orb."""
@@ -397,7 +483,7 @@ class Sources:
             "-- Written by tools/build_gear_sources.py. Do not edit.",
             "-- Every known way to get each piece of equipment, and what recipes, quests and chests ask for.",
             "-----------------------------------",
-            "-- drop:  { zone, monster, name in the zone data, lowest level, highest level, chance in percent, notorious }",
+            "-- drop:  { zone, monster, name in the zone data, lowest level, highest level, chance in percent, notorious, whether it is one of escha_hunts.lua }",
             "-- shop:  { price, zone, npc, x, y, z }",
             "-- quest: { quest log, quest id, title, npc, zone, fame needed, level needed, { items to trade }, { how many } }",
             "-- guild: like a shop, with the usual price",
@@ -406,10 +492,14 @@ class Sources:
             "-- casket: { zone, chance in percent }, left behind by monsters",
             "-- craft: { craft, skill }",
             "-- sparks: like a shop, with the price in Sparks of Eminence",
+            "-- domain: like a shop, with the price in Domain Points",
+            "-- abjuration: { abjuration, cursed piece, zone, npc, x, y, z, something for the cursed piece that nobody can get }",
+            "-- fishing: { zone, fishing skill }",
             "-- trove: the chance in percent to be in one chest of the A.M.A.N. Trove",
             "return",
             "{",
         ]
+        missing_for = self.missing_for()
         for item_id in sorted(self.found):
             ways = self.found[item_id]
             parts = []
@@ -419,9 +509,10 @@ class Sources:
             # One that beginners can fight as well
             easy = [drop for drop in chosen if not drop[0] and drop[1] <= -5]
             chosen = chosen[:MAX_DROPS] + sorted(easy, key=lambda drop: (drop[6], drop[1]))[:1]
-            for notorious, chance, zone, shown, name, low, high in dict.fromkeys(chosen):
+            for notorious, chance, zone, shown, name, low, high, is_hunt in dict.fromkeys(chosen):
+                tail = ", true" if is_hunt else ""
                 drops.append(
-                    f"{{ {zone}, {lua_string(shown)}, {lua_string(name)}, {low}, {high}, {number(-chance)}, {str(notorious).lower()} }}"
+                    f"{{ {zone}, {lua_string(shown)}, {lua_string(name)}, {low}, {high}, {number(-chance)}, {str(notorious).lower()}{tail} }}"
                 )
             if drops:
                 parts.append(f"drops = {{ {', '.join(drops)} }}")
@@ -435,11 +526,12 @@ class Sources:
 
             quests = []
             for log, quest_id, title, npc, zone, fame, level, wants in ways["quests"][:MAX_QUESTS]:
+                log = f"xi.questLog.{log}" if log else "'favour'"
                 wanted = "{ " + ", ".join(str(item) for item, _ in wants) + " }" if wants else "{}"
                 if any(count > 1 for _, count in wants):
                     wanted += ", { " + ", ".join(str(count) for _, count in wants) + " }"
                 quests.append(
-                    f"{{ xi.questLog.{log}, {quest_id}, {lua_string(title)}, {lua_string(npc)}, {zone}, {fame}, {level}, {wanted} }}"
+                    f"{{ {log}, {quest_id}, {lua_string(title)}, {lua_string(npc)}, {zone}, {fame}, {level}, {wanted} }}"
                 )
             if quests:
                 parts.append(f"quests = {{ {', '.join(quests)} }}")
@@ -475,6 +567,20 @@ class Sources:
             if sparks:
                 parts.append(f"sparks = {{ {', '.join(sparks)} }}")
 
+            for way in ("domain", "abjurations"):
+                places = []
+                for *first, zone, npc, position in ways[way]:
+                    missing = missing_for(first[1]) if way == "abjurations" else None
+                    tail = f", {missing}" if missing else ""
+                    place = ", ".join(number(value) for value in position[:3])
+                    places.append(f"{{ {', '.join(str(value) for value in first)}, {zone}, {lua_string(npc)}, {place}{tail} }}")
+                if places:
+                    parts.append(f"{way} = {{ {', '.join(places)} }}")
+
+            fishing = [f"{{ {zone}, {skill} }}" for zone, skill in sorted(set(ways["fishing"]))[:MAX_CASKETS]]
+            if fishing:
+                parts.append(f"fishing = {{ {', '.join(fishing)} }}")
+
             if ways["trove"]:
                 parts.append(f"trove = {sum(ways['trove']):.3f}")
 
@@ -491,7 +597,7 @@ class Sources:
 
         counts = {
             way: sum(1 for ways in self.found.values() if ways.get(way))
-            for way in ("drops", "shops", "guilds", "quests", "battles", "chests", "caskets", "sparks", "trove", "craft")
+            for way in ("drops", "shops", "guilds", "quests", "battles", "chests", "caskets", "sparks", "domain", "abjurations", "fishing", "trove", "craft")
         }
         print(f"{len(self.found)} items: {counts}")
 
@@ -505,6 +611,10 @@ def main():
     sources.read_battlefields()
     sources.read_chests()
     sources.read_sparks()
+    sources.read_domain()
+    sources.read_abjurations()
+    sources.read_favours()
+    sources.read_fishing()
     sources.read_trove()
     sources.read_recipes()
     sources.write()

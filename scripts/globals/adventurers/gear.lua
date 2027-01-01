@@ -9,6 +9,7 @@ require('scripts/globals/adventurers/words')
 require('scripts/globals/chain_bonus')
 -----------------------------------
 local sources  = require('scripts/globals/adventurers/gear_sources')
+local steps    = require('scripts/globals/adventurers/quest_steps')
 local supplies = xi.adventurers.supplies
 local travel   = xi.adventurers.travel
 local words    = xi.adventurers.words
@@ -310,6 +311,8 @@ end
 -- Ways to get an item
 -----------------------------------
 
+gear.eschiteOre = 9130
+
 gear.craftNames =
 {
     ['Wood'   ] = 'Woodworking',
@@ -339,6 +342,29 @@ local function addShops(ways, source)
     end
 end
 
+-- What those who beat the strong monsters of escha_hunts.lua can get
+local function addHighest(ways, source)
+    for _, shop in ipairs(source.domain or {}) do
+        table.insert(ways, { kind = 'domain', points = shop[1], zone = shop[2], npc = shop[3], x = shop[4], y = shop[5], z = shop[6] })
+    end
+
+    if source.trove then
+        table.insert(ways, { kind = 'trove', zone = xi.zone.LOWER_JEUNO, chance = source.trove })
+    end
+end
+
+-- How far someone is with a quest. Those without a quest log tell it by what they give and where they keep count.
+gear.questStatus = function(someone, log, questId)
+    local favour = log == 'favour' and steps.favour[questId]
+    if not favour then
+        return someone:getQuestStatus(log, questId)
+    elseif someone:hasItem(favour.gives) then
+        return xi.questStatus.QUEST_COMPLETED
+    end
+
+    return someone:getCharVar(favour.progress) > 0 and xi.questStatus.QUEST_ACCEPTED or xi.questStatus.QUEST_AVAILABLE
+end
+
 -- The ways that someone of this level can manage, easiest first: { kind, zone, ... }. A craft has no zone.
 gear.ways = function(someone, itemId)
     local source = sources[itemId]
@@ -351,12 +377,17 @@ gear.ways = function(someone, itemId)
     addShops(ways, source)
     for _, drop in ipairs(source.drops or {}) do
         local notorious = drop[7]
+        local isHunt    = drop[8] == true
         local highest   = level + (notorious and 2 or 4)
+        if isHunt then
+            highest = level >= 99 and math.huge or 0
+        end
+
         if
             drop[4] <= highest and
             AdventurerAtlas.isWild(drop[1])
         then
-            table.insert(ways, { kind = 'drop', zone = drop[1], monster = drop[2], name = drop[3], lowest = drop[4], highest = drop[5], chance = drop[6], notorious = notorious })
+            table.insert(ways, { kind = 'drop', zone = drop[1], monster = drop[2], name = drop[3], lowest = drop[4], highest = drop[5], chance = drop[6], notorious = notorious, hunt = isHunt })
         end
     end
 
@@ -364,7 +395,7 @@ gear.ways = function(someone, itemId)
         if
             quest[7] <= level and
             not utils.contains(itemId, quest[8]) and
-            someone:getQuestStatus(quest[1], quest[2]) ~= xi.questStatus.QUEST_COMPLETED
+            gear.questStatus(someone, quest[1], quest[2]) ~= xi.questStatus.QUEST_COMPLETED
         then
             table.insert(ways, { kind = 'quest', log = quest[1], quest = quest[2], title = quest[3], npc = quest[4], zone = quest[5], fame = quest[6], trades = quest[8], counts = quest[9] or {} })
         end
@@ -389,8 +420,16 @@ gear.ways = function(someone, itemId)
         table.insert(ways, { kind = 'casket', zone = casket[1], chance = casket[2] })
     end
 
-    if source.trove and level >= 99 then
-        table.insert(ways, { kind = 'trove', zone = xi.zone.LOWER_JEUNO, chance = source.trove })
+    for _, trade in ipairs(source.abjurations or {}) do
+        table.insert(ways, { kind = 'abjuration', trades = { trade[1], trade[2] }, counts = {}, zone = trade[3], npc = trade[4], x = trade[5], y = trade[6], z = trade[7], missing = trade[8] })
+    end
+
+    for _, spot in ipairs(source.fishing or {}) do
+        table.insert(ways, { kind = 'fish', zone = spot[1], skill = spot[2] })
+    end
+
+    if level >= 99 then
+        addHighest(ways, source)
     end
 
     return ways
@@ -459,11 +498,28 @@ local describe =
         return string.format('%s in %s trades it for %u Sparks of Eminence. You have %u. You get them for Records of Eminence, the goals in your quest menu.', pretty(way.npc), zone, way.sparks, someone:getCurrency('spark_of_eminence'))
     end,
 
+    ['domain'] = function(someone, way, zone)
+        return string.format('%s in %s has it for %u Domain Points. You have %u. The strong monsters in Escha - Ru\'Aun give them to everyone who is there.', pretty(way.npc), zone, way.points, someone:getCurrency('domain_points'))
+    end,
+
+    ['abjuration'] = function(someone, way, zone)
+        local text = string.format('Trade %s and %s to %s in %s for it.', gear.itemName(way.trades[1]), gear.itemName(way.trades[2]), pretty(way.npc), zone)
+        return way.missing and string.format('%s The second one takes %s, and I have no idea where to get that.', text, gear.itemName(way.missing)) or text
+    end,
+
+    ['fish'] = function(someone, way, zone)
+        return string.format('You can fish it up in %s, with a fishing skill of about %u.', zone, way.skill)
+    end,
+
     ['trove'] = function(someone, way, zone)
         return string.format('With a lot of luck it is in a chest of the A.M.A.N. Trove. Greyson in %s has the orbs to get in, for silver vouchers. There is much more of that kind in there, so go for anything good.', zone)
     end,
 
     ['drop'] = function(someone, way, zone)
+        if way.hunt then
+            return string.format('The strong monsters in %s drop it. %s does it %s. Bring a full party.', zone, pretty(way.monster), oddsOf(way.chance))
+        end
+
         local what = way.notorious and 'a rare one, so be patient' or string.format('level %u to %u', way.lowest, way.highest)
         return string.format('%s drops it in %s (%s), %s.', pretty(way.monster), zone, what, oddsOf(way.chance))
     end,
@@ -492,7 +548,7 @@ gear.describeWay = function(someone, way)
     end
 
     local text = string.format('It is the reward for the quest "%s". Talk to %s in %s.', way.title, pretty(way.npc), zone)
-    if someone:getQuestStatus(way.log, way.quest) == xi.questStatus.QUEST_ACCEPTED then
+    if gear.questStatus(someone, way.log, way.quest) == xi.questStatus.QUEST_ACCEPTED then
         text = string.format('It is the reward for "%s", which you already started. See %s in %s.', way.title, pretty(way.npc), zone)
     elseif way.fame > 1 then
         text = string.format('%s You need fame level %u there.', text, way.fame)
@@ -566,7 +622,13 @@ gear.upgradesFor = function(someone, slot)
     -- Looking up the ways is the slow part, so it waits until the order is known
     local reachable = {}
     for _, upgrade in ipairs(found) do
-        upgrade.ways = gear.ways(someone, upgrade.item)
+        upgrade.ways = {}
+        for _, way in ipairs(gear.ways(someone, upgrade.item)) do
+            if not way.missing then
+                table.insert(upgrade.ways, way)
+            end
+        end
+
         if #upgrade.ways > 0 then
             table.insert(reachable, upgrade)
         end
@@ -859,6 +921,8 @@ gear.effort = function(adventurer, way)
         return 8
     elseif way.kind == 'sparks' and way.sparks <= adventurer:getCurrency('spark_of_eminence') then
         return 6
+    elseif way.kind == 'domain' and way.points <= adventurer:getCurrency('domain_points') then
+        return 6
     elseif
         way.kind == 'drop' and
         not way.notorious and
@@ -907,6 +971,58 @@ gear.fromTrove = function(adventurer)
     end
 
     return #useful > 0 and useful[math.randomInt(1, #useful)] or nil
+end
+
+-- What Alphollon C Meriard makes of these two
+gear.fromAbjuration = function(abjuration, cursed)
+    for itemId, source in pairs(sources) do
+        for _, trade in ipairs(source.abjurations or {}) do
+            if trade[1] == abjuration and trade[2] == cursed then
+                return itemId
+            end
+        end
+    end
+end
+
+-- The monster that always drops the ore for the best armor, for someone who is up to it
+gear.hunt = function(someone)
+    for _, way in ipairs(gear.ways(someone, gear.eschiteOre)) do
+        if way.hunt then
+            return way
+        end
+    end
+end
+
+-- The best armor from an abjuration that this one could wear and pay for, and what the abjuration costs, or nil
+gear.fromHunts = function(adventurer)
+    if adventurer:getMainLvl() < 99 then
+        return nil
+    end
+
+    for _, slot in ipairs(gear.slots) do
+        for _, upgrade in ipairs(gear.upgradesFor(adventurer, slot)) do
+            for _, way in ipairs(upgrade.ways) do
+                local price = way.kind == 'abjuration' and gear.priceOf(adventurer, way.trades[1])
+                if
+                    price and
+                    price <= adventurer:getCurrency('domain_points') and
+                    not string.find(gear.itemName(upgrade.item), '%+%d') and
+                    not adventurer:hasItem(upgrade.item)
+                then
+                    return upgrade.item, price
+                end
+            end
+        end
+    end
+end
+
+-- What something costs in Domain Points, or nil
+gear.priceOf = function(someone, itemId)
+    for _, way in ipairs(gear.ways(someone, itemId)) do
+        if way.kind == 'domain' then
+            return way.points
+        end
+    end
 end
 
 -- The upgrade worth the most for the effort: { item, slot, way }. failed holds items it gave up on.

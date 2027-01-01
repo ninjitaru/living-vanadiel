@@ -125,6 +125,16 @@ talk.stayTogether = function(mind, player, zone)
     mind.notes.together = { player = player:getID(), zone = zone, till = mind.now + 3600 }
 end
 
+-- They see to themselves once the player is there, see followAcross in adventurers.lua
+local function bringAll(player, zone)
+    for _, member in pairs(player:getParty()) do
+        local other = member:getID() ~= player:getID() and AdventurerBody.mindOf(member:getID())
+        if other then
+            talk.stayTogether(other, player, zone)
+        end
+    end
+end
+
 local function takeShortcut(adventurer, mind, player, zone, tell)
     local edge = travel.findEdge(player, zone)
     if not edge then
@@ -137,14 +147,7 @@ local function takeShortcut(adventurer, mind, player, zone, tell)
         return
     end
 
-    -- They see to themselves once the player is there, see followAcross in adventurers.lua
-    for _, member in pairs(player:getParty()) do
-        local other = member:getID() ~= player:getID() and AdventurerBody.mindOf(member:getID())
-        if other then
-            talk.stayTogether(other, player, zone)
-        end
-    end
-
+    bringAll(player, zone)
     speakLine(adventurer, { text = string.format('Here we go! %s is right ahead.', travel.zoneName(zone)), tell = tell })
     player:setPos(edge.x, edge.y, edge.z, edge.rotation, edge.zone)
 end
@@ -212,6 +215,44 @@ local function farmable(player, itemId, ways)
     end
 end
 
+-- Offers to go after the strong ones in Escha, for so much of the item and so many Domain Points
+local function offerHunt(mind, player, itemId, count, points, tell)
+    local way = gear.hunt(player)
+    if way then
+        talk.speak(mind, 'Want to hunt there together? Say "yes".', tell)
+        offer(mind, player, { kind = 'farm', item = itemId, count = count, points = points, way = way })
+    end
+end
+
+-- The two things an abjuration takes, what is still needed for them, and an offer to get that
+local function adviseAbjuration(mind, player, way, tell)
+    local ore      = gear.eschiteOre
+    local seal     = way.trades[1]
+    local cursed   = way.trades[2]
+    local recipe   = crafting.recipeFor(cursed) or crafting.luckyRecipeFor(cursed)
+    local lacksOre = false
+    local points   = not player:hasItem(seal) and gear.priceOf(player, seal) or 0
+    local sealWay  = gear.ways(player, seal)[1]
+    if not player:hasItem(seal) and sealWay then
+        talk.speak(mind, string.format('%s: %s', gear.itemName(seal), gear.describeWay(player, sealWay)), tell)
+    end
+
+    if not player:hasItem(cursed) and recipe then
+        lacksOre   = recipe.needs[ore] ~= nil and not player:hasItem(ore)
+        local luck = recipe.item ~= cursed and ' It has to come out better than usual, so that takes some luck.' or ''
+        talk.speak(mind, string.format('%s: made with %s %u. You still need %s.%s', gear.itemName(cursed), crafting.names[recipe.craft], recipe.skill, crafting.listItems(crafting.lacking(player, recipe, 1)), luck), tell)
+    end
+
+    if way.missing then
+        return
+    elseif lacksOre or points > player:getCurrency('domain_points') then
+        offerHunt(mind, player, ore, lacksOre and 1 or 0, points, tell)
+    elseif not player:hasItem(cursed) and recipe then
+        talk.speak(mind, 'Want me to see about making that one? Say "yes".', tell)
+        offer(mind, player, { kind = 'make', recipe = recipe })
+    end
+end
+
 -- Says how to get an item, and offers what it can do about it itself
 talk.adviseItem = function(mind, player, itemId, ways, opening, tell)
     local name = gear.itemName(itemId)
@@ -223,6 +264,17 @@ talk.adviseItem = function(mind, player, itemId, ways, opening, tell)
     talk.speak(mind, string.format('%s %s', opening, gear.describeWay(player, ways[1])), tell)
     if xi.chainBonus.describe(itemId) then
         talk.speak(mind, string.format('It gives %s.', xi.chainBonus.describe(itemId)), tell)
+    end
+
+    if ways[1].kind == 'abjuration' then
+        adviseAbjuration(mind, player, ways[1], tell)
+        return
+    elseif ways[1].kind == 'domain' and ways[1].points > player:getCurrency('domain_points') then
+        offerHunt(mind, player, gear.eschiteOre, 0, ways[1].points, tell)
+        return
+    elseif ways[1].log == 'favour' then
+        helping.offer(mind, player, ways[1], tell)
+        return
     end
 
     local way, prey = farmable(player, itemId, ways)
@@ -380,9 +432,16 @@ end
 
 talk.startFarming = function(mind, player, details, tell)
     local way = details.way
-    mind.notes.plan = { item = details.item, count = details.count or 1, zone = way.zone, name = way.name, monster = way.monster, notorious = way.notorious, player = player:getID() }
+    mind.notes.plan = { item = details.item, count = details.count or 1, zone = way.zone, name = way.name, monster = way.monster, notorious = way.notorious, hunt = way.hunt, points = details.points, player = player:getID() }
     talk.stayTogether(mind, player, way.zone)
-    talk.speak(mind, string.format('Great! We are after %s.', string.gsub(way.monster, '_', ' ')), tell)
+    if way.hunt then
+        -- That takes everyone
+        bringAll(player, way.zone)
+        talk.speak(mind, 'Great! We are after the strong ones in Escha - Ru\'Aun. They leave us alone until we attack.', tell)
+    else
+        talk.speak(mind, string.format('Great! We are after %s.', string.gsub(way.monster, '_', ' ')), tell)
+    end
+
     if player:getZoneID() ~= way.zone then
         talk.giveDirections(mind, player, way.zone, tell)
     end

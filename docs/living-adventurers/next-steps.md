@@ -20,6 +20,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] A tank, places for everyone and borrowed gear, so a party wins boss fights (part 7)
 - [x] More drops, missions and battlefields together, friendship, and AI chat with a fixed budget (part 8)
 - [x] All 22 jobs, support jobs, level 99, merits, sparks gear (part 9)
+- [x] Strong monsters in Escha - Ru'Aun, abjurations, Domain Points, the Sahagin Key (part 10)
 - [ ] Try AI chat with a real account. Only a pretend one was tested
 
 All of this works without the game. Nobody has seen it in the real game yet. The
@@ -453,9 +454,10 @@ a paladin and a white mage in every party:
 |---|---|
 | Sparks of Eminence, in every nation | 468 pieces for all levels, with full sets of item level 117 |
 | A.M.A.N. Trove | 294 pieces, 266 of them item level 119. Luck decides which |
-| Domain points (Zurim in Norg), deeds | Nothing for now. The server has the shops but no way to earn these, so nobody recommends them |
+| Domain Points (Zurim in Norg) and abjurations | See part 10 |
+| Deeds | Nothing for now. The server has the shop but no way to earn these, so nobody recommends it |
 
-Of 3,280 pieces with item level 119, 323 have a known source. It was 57 before.
+Of 3,280 pieces with item level 119, 440 have a known source. It was 57 before part 9 and 323 before part 10.
 
 ### Try it in the game
 
@@ -465,6 +467,56 @@ Of 3,280 pieces with item level 119, 323 have a known source. It was 57 before.
 - [ ] In a battlefield, see whether they ask you to stop hitting at the right time
 
 To compare parties yourself, set `XI_FIGHTS_PARTY`, see the top of `scripts/tests/benchmarks/adventurer_fights.lua`.
+
+## Part 10: Escha, abjurations and the Sahagin Key
+
+Code: `escha_hunts.lua` (the monsters), `adventurers/escha.lua` (the way there), `gear.lua`, `work.lua` and `talk.lua` (the
+rest), `quest_steps.lua` (the key).
+
+### Strong monsters in Escha - Ru'Aun
+
+On retail, players call these with special items. Here they stand there and come back 10 minutes after they fall. They never
+attack first. `ESCHA_HUNT_RESPAWN` in `settings/default/main.lua` changes the wait, and 0 takes them away.
+
+| Monster | HP | Eschite Ore (retail rate) | Domain Points for each player there |
+|---|---|---|---|
+| Pakecet, the five Ark Angels | 60,000 | 15% | 50 |
+| Byakko, Genbu, Seiryu, Suzaku | 80,000 | 10% | 75 |
+| Kouryu | 120,000 | always | 150 |
+
+- With `DROP_RATE_MULTIPLIER = 3.0` the first two rates are 45% and 30%.
+- **The HP, the points and the places are our own choice.** With the HP the server had, about 8,500, each was dead in 40
+  seconds. Only one of the real places can be reached on foot, because the portals between the islands cost silt.
+- A player with five adventurers, all level 99, won 66 of 66 fights with the new HP, with the fork's revive on. They took 1.5
+  to 5.5 minutes.
+- Players get there from Misareaux Coast, through the Undulating Confluence. That coast opens with the Chains of Promathia
+  mission "The Mothercrystals". Adventurers know the way, say so if you lack the mission, and come along.
+
+### Abjurations
+
+1. Hunt for the ore and the points.
+2. Buy the abjuration from Zurim in Norg, for 400 points.
+3. Have the cursed piece made. It takes the ore and an older cursed piece. Crafting skill 91 and up.
+4. Trade both to Alphollon C Meriard in Northern San d'Oria.
+
+Ask an adventurer where to get one of these, and they say which parts you lack and offer to hunt with you. They do it for
+themselves too. While nobody watches they earn 10 points an hour, and get one piece for each abjuration they can pay for.
+
+Of the 110 pieces, **58 can be finished**. The other 52 need a material that the adventurers know no source for, such as
+Ormolu Ingot and Scarletite Ingot. They say so when you ask, and never recommend those. A few of these materials do drop, but
+only from monsters that a player has to call. Zurim's own shop adds another 59 pieces of item level 119.
+
+### The Sahagin Key
+
+It has no entry in the quest log, so it was missing. They know the steps now, also for a second key, when Hurr the Betrayer may
+ask for something else. They tell you about the two doors that need a coin, and that the Norg Shell has to be fished. They know
+where 87 things can be fished, but do not fish themselves.
+
+### Try it in the game
+
+- [ ] Ask one at level 99 how to get a piece from an abjuration, say yes, and go to Escha - Ru'Aun together
+- [ ] See whether the monsters there look right and leave you alone
+- [ ] Ask one how to get a Sahagin Key, and do it together. Check whether they get through the coin doors with you
 
 ## Testing without the game
 
