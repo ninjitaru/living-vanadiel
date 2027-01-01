@@ -8,10 +8,11 @@
 -- would: invite five, and they choose what to be. Everyone wears ordinary equipment of their level, see gear.isOrdinary.
 -- Nobody gets up again during a fight, unless XI_FIGHTS_REVIVE is set.
 --
---   XI_FIGHTS_ONLY     a pattern for the names below, like "boss" or "50"
+--   XI_FIGHTS_ONLY     patterns for the names below, like "boss" or "Serket,50"
 --   XI_FIGHTS_REPEATS  fights of each kind (default 4)
 --   XI_FIGHTS_OLDER    wear what was good this many levels ago (default 0)
 --   XI_FIGHTS_REVIVE   1 = the fallen get up after a while, as the settings of this fork have it (default: they stay down)
+--   XI_FIGHTS_PARTY    what the five like to be, like PLD,WHM,BRD,COR,SAM. They stay that. "random" = any jobs
 --   XI_FIGHTS_PLAYER   "simple" only hits (default), "helps" also uses the weapon skills they ask for
 -- -----------------------------------------------------------------------------
 
@@ -23,8 +24,19 @@ local only    = os.getenv('XI_FIGHTS_ONLY') or ''
 local repeats = tonumber(os.getenv('XI_FIGHTS_REPEATS') or '') or 4
 local older   = tonumber(os.getenv('XI_FIGHTS_OLDER') or '') or 0
 local helps   = os.getenv('XI_FIGHTS_PLAYER') == 'helps'
+local wanted  = os.getenv('XI_FIGHTS_PARTY') or ''
 local verbose = os.getenv('XI_FIGHTS_VERBOSE') == '1'
 local revives = os.getenv('XI_FIGHTS_REVIVE') == '1'
+
+local function isWanted(name)
+    for pattern in string.gmatch(only, '[^,]+') do
+        if string.find(name, pattern) then
+            return true
+        end
+    end
+
+    return only == ''
+end
 
 local tickTime  = 0.4
 local longest   = 1800 -- Seconds a fight may take
@@ -60,6 +72,25 @@ local fights    =
     { name = 'fresh75 Taxim',              level = 75, zone = xi.zone.GUSTAV_TUNNEL,         mob = 'Taxim'               },
     { name = 'fresh75 Leshonki',          level = 75, zone = xi.zone.THE_BOYAHDA_TREE,      mob = 'Leshonki'            },
     { name = 'fresh75 Bodach',            level = 75, zone = xi.zone.BOSTAUNIEUX_OUBLIETTE, mob = 'Bodach'              },
+
+    -- The highest level
+    { name = 'monster99 Kuftal Delver',        level = 99, zone = xi.zone.KUFTAL_TUNNEL,          mob = 'Kuftal_Delver'       },
+    { name = 'monster99 Boulder Eater',        level = 99, zone = xi.zone.GUSTAV_TUNNEL,          mob = 'Boulder_Eater'       },
+    { name = 'monster99 Mandragora',           level = 99, zone = xi.zone.CEIZAK_BATTLEGROUNDS,   mob = 'Blanched_Mandragora' },
+    { name = 'monster99 Tangaroa',             level = 99, zone = xi.zone.KUFTAL_TUNNEL,          mob = 'Tangaroa'            },
+    { name = 'monster99 Stachysaurus',         level = 99, zone = xi.zone.LA_THEINE_PLATEAU,      mob = 'Stachysaurus'        },
+    { name = 'monster99 Warblade Beak',        level = 99, zone = xi.zone.MERIPHATAUD_MOUNTAINS,  mob = 'Warblade_Beak'       },
+    { name = 'monster99 Bai Hu',               level = 99, zone = xi.zone.THE_SHRINE_OF_RUAVITAU, mob = 'Bai_Hu'              },
+
+    -- These have 50,000 HP and more
+    { name = 'king99 Fafnir',                   level = 99, zone = xi.zone.DRAGONS_AERY,            mob = 'Fafnir'              },
+    { name = 'king99 Nidhogg',                  level = 99, zone = xi.zone.DRAGONS_AERY,            mob = 'Nidhogg'             },
+    { name = 'king99 Behemoth',                 level = 99, zone = xi.zone.BEHEMOTHS_DOMINION,      mob = 'Behemoth'            },
+    { name = 'king99 King Behemoth',            level = 99, zone = xi.zone.BEHEMOTHS_DOMINION,      mob = 'King_Behemoth'       },
+    { name = 'king99 Kirin',                    level = 99, zone = xi.zone.THE_SHRINE_OF_RUAVITAU,  mob = 'Kirin'               },
+    { name = 'king99 Cerberus',                 level = 99, zone = xi.zone.MOUNT_ZHAYOLM,           mob = 'Cerberus'            },
+    { name = 'king99 Khimaira',                 level = 99, zone = xi.zone.CAEDARVA_MIRE,           mob = 'Khimaira'            },
+    { name = 'king99 Tiamat',                   level = 99, zone = xi.zone.ATTOHWA_CHASM,           mob = 'Tiamat'              },
 
     -- Players used to bring more than one party for these
     { name = 'giant75 King Vinegarroon',   level = 75, zone = xi.zone.WESTERN_ALTEPA_DESERT, mob = 'King_Vinegarroon'    },
@@ -97,10 +128,31 @@ local companions =
     { xi.job.RDM, xi.job.WHM },
 }
 
-local jobNames =
-{
-    [xi.job.WAR] = 'WAR', [xi.job.MNK] = 'MNK', [xi.job.WHM] = 'WHM', [xi.job.BLM] = 'BLM', [xi.job.RDM] = 'RDM', [xi.job.THF] = 'THF', [xi.job.PLD] = 'PLD',
-}
+local jobNames = {}
+local jobIds   = {}
+for job = xi.job.WAR, xi.job.RUN do
+    jobNames[job]              = xi.jobName[job][1]
+    jobIds[xi.jobName[job][1]] = job
+end
+
+-- Who comes along: always the same five, any five, or the ones that were asked for
+local function chooseCompanions()
+    if wanted == '' then
+        return companions
+    end
+
+    local list = {}
+    for name in string.gmatch(wanted, '%u+') do
+        table.insert(list, { jobIds[name], xi.adventurers.roles.bestSupport(jobIds[name]) })
+    end
+
+    while #list < 5 do
+        local job = math.random(xi.job.WAR, xi.job.RUN)
+        table.insert(list, { job, xi.adventurers.roles.bestSupport(job) })
+    end
+
+    return list
+end
 
 -- The best ordinary equipment of their level, the same way as an adventurer who takes another job for a party
 local function dress(someone)
@@ -123,9 +175,24 @@ describe('#benchmark Adventurer fights', function()
     local player
     local ids = {}
 
+    -- A tick only moves the clock for movement and attacks. Monsters look at the time of day, for example to land again after
+    -- two minutes, so that has to go on as well: one minute of Vana'diel takes 2.4 seconds.
+    local sinceMinute = 0
+    local function moveClock()
+        sinceMinute = sinceMinute + tickTime
+        if sinceMinute < 2.4 then
+            return
+        end
+
+        sinceMinute = sinceMinute - 2.4
+        local minute = VanadielHour() * 60 + VanadielMinute() + 1
+        xi.test.world:setVanaTime(math.floor(minute / 60) % 24, minute % 60)
+    end
+
     local function tickFor(seconds, done)
         for _ = 1, math.ceil(seconds / tickTime) do
             xi.test.world:tick()
+            moveClock()
             player.packets:clear()
             if done and done() then
                 return true
@@ -185,7 +252,7 @@ describe('#benchmark Adventurer fights', function()
             player:setsLevel(math.floor(fight.level / 2))
         end
 
-        for index, jobs in ipairs(companions) do
+        for index, jobs in ipairs(chooseCompanions()) do
             local id = CreateAdventurer({ name = string.format('Fighter%s', string.char(96 + index)), job = jobs[1], secondJob = jobs[2], race = index, level = fight.level, zone = fight.zone, x = pos.x, y = pos.y, z = pos.z, kindness = 50, courage = 50, patience = 50 })
             table.insert(ids, id)
             tickFor(2, function()
@@ -249,6 +316,12 @@ describe('#benchmark Adventurer fights', function()
 
     before_each(function()
         xi.test.world:setSetting('main.ENABLE_ADVENTURERS', true)
+        if wanted ~= '' and wanted ~= 'random' then
+            stub('xi.adventurers.chooseJob', function(adventurer)
+                return adventurer:getMainJob()
+            end)
+        end
+
         xi.test.world:setSetting('main.ADVENTURER_LOGOUT_DELAY', 180)
         xi.test.world:setSetting('main.REVIVE_IN_PLACE', true)
         xi.test.world:setSetting('main.REVIVE_DELAY', revives and 10 or 3600)
@@ -387,23 +460,6 @@ describe('#benchmark Adventurer fights', function()
     end
 
     -- The closest one that can be fought
-    local function nextPrey(name)
-        local arena = player:getBattlefield()
-        local best
-        for _, mob in ipairs(arena and arena:getMobs(true, true) or {}) do
-            local isPrey = mob:isSpawned() and mob:isAlive() and not mob:getUntargetable() and (not name or string.find(mob:getName(), name) ~= nil)
-            isPrey       = isPrey and not (xi.adventurers.arena.stopsWeapons(mob) and xi.adventurers.arena.stopsMagic(mob))
-            if
-                isPrey and
-                (not best or player:checkDistance(mob) < player:checkDistance(best))
-            then
-                best = mob
-            end
-        end
-
-        return best
-    end
-
     local function finishScenes()
         if player:isInEvent() then
             player.events:expect({ finishOption = 0 })
@@ -412,7 +468,12 @@ describe('#benchmark Adventurer fights', function()
 
     -- One battlefield waits at a door between its three rounds
     local function goOn(fight)
-        if fight.exit and not player:isInEvent() and player:getLocalVar('[OTBF]battleCompleted') > 0 then
+        if
+            fight.exit and
+            player:isAlive() and
+            not player:isInEvent() and
+            player:getLocalVar('[OTBF]battleCompleted') > 0
+        then
             player.entities:gotoAndTrigger(fight.exit, { eventId = 32003, finishOption = 99 + player:getLocalVar('[OTBF]battleCompleted') })
             tickFor(1)
             if player:isInEvent() then
@@ -464,6 +525,11 @@ describe('#benchmark Adventurer fights', function()
             end
         end
 
+        -- What the story before it gives everyone
+        for _, light in ipairs({ xi.keyItem.LIGHT_OF_VAHZL, xi.keyItem.LIGHT_OF_MEA, xi.keyItem.LIGHT_OF_HOLLA, xi.keyItem.LIGHT_OF_DEM, xi.keyItem.LIGHT_OF_ALTAIEU }) do
+            player:addKeyItem(light)
+        end
+
         finishScenes()
         player.bcnm:enter(fight.door, fight.arena)
         tickFor(20, function()
@@ -477,7 +543,7 @@ describe('#benchmark Adventurer fights', function()
 
         while player:getBattlefield() and arena.seconds < longest do
             finishScenes()
-            local prey = nextPrey(fight.prey)
+            local prey = xi.adventurers.arena.pick(player, fight.prey) -- It listens to what the adventurers say about it
             if not prey then
                 goOn(fight)
             end
@@ -489,7 +555,15 @@ describe('#benchmark Adventurer fights', function()
                     player.actions:changeTarget(prey)
                 end
 
-                play(prey)
+                local known = xi.adventurers.tactics.of(prey)
+                if
+                    known and
+                    xi.adventurers.arena.shouldWait(prey, known, known.seenAt, true)
+                then
+                    player:disengage()
+                else
+                    play(prey)
+                end
             end
 
             tickFor(tickTime)
@@ -518,7 +592,7 @@ describe('#benchmark Adventurer fights', function()
     end
 
     for _, fight in ipairs(arenas) do
-        for round = 1, string.find(fight.name, only) and repeats or 0 do
+        for round = 1, isWanted(fight.name) and repeats or 0 do
             it(string.format('%s %u', fight.name, round), function()
                 gather(fight)
                 local everyone = { player }
@@ -542,7 +616,7 @@ describe('#benchmark Adventurer fights', function()
     end
 
     for _, fight in ipairs(fights) do
-        for round = 1, string.find(fight.name, only) and repeats or 0 do
+        for round = 1, isWanted(fight.name) and repeats or 0 do
             it(string.format('%s %u', fight.name, round), function()
                 local mob      = gather(fight)
                 local everyone = { player }
