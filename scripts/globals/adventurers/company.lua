@@ -69,6 +69,11 @@ local closeness =
     partner      = 'You are my partner. There is nobody I would rather travel with.',
 }
 
+-- The same in a sentence
+company.closenessOf = function(bond)
+    return closeness[company.rank(bond)]
+end
+
 -----------------------------------
 -- What they remember
 -----------------------------------
@@ -232,7 +237,7 @@ local function save(charId, playerId, bond)
 end
 
 -- Being more than friends. It takes a close friendship first, and both have to want it.
-local function talkOfLove(who, playerId, bond)
+company.talkOfLove = function(who, playerId, bond)
     local rank = company.rank(bond)
     if rank == 'partner' then
         return either(who.sociability >= 50 and { 'I love you too. Now come here and let me look at you.', 'And I love you! Every day a bit more.' } or { 'And I you.', 'You know I feel the same.' })
@@ -246,7 +251,7 @@ local function talkOfLove(who, playerId, bond)
     return who.sociability >= 50 and 'I hoped you would say that. Yes! From now on it is you and me.' or 'Yes. I have felt that way for a while.'
 end
 
-local function partWays(who, playerId, bond)
+company.partWays = function(who, playerId, bond)
     if bond.relation ~= relation.PARTNER then
         return among(bond, 'friend') and 'Friends, as always.' or closeness[company.rank(bond)]
     end
@@ -271,9 +276,9 @@ end
 ---@return string?
 company.feelings = function(who, playerId, bond, text)
     if words.says(text, askPart) then
-        return partWays(who, playerId, bond)
+        return company.partWays(who, playerId, bond)
     elseif words.says(text, askPartner) then
-        return talkOfLove(who, playerId, bond)
+        return company.talkOfLove(who, playerId, bond)
     elseif words.says(text, askRank) then
         return closeness[company.rank(bond)]
     elseif words.says(text, pickUp) then

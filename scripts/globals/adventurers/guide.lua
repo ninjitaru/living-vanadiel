@@ -110,7 +110,7 @@ end
 -- What somebody asks for
 -----------------------------------
 
-local askMission = { 'mission', 'missions', 'story', 'storyline', 'rank up', 'rank' }
+local askMission = { 'mission', 'missions', 'story mission', 'story quest', 'main story', 'main storyline', 'next story', 'the story next', 'continue the story', 'rank up', 'next rank' }
 local askJob     = { 'unlock', 'become', 'be a', 'be an', 'job quest', 'play' }
 local askSet     = { 'artifact', 'artifact armor', 'artifact gear', 'af', 'af1', 'af2', 'af3', 'relic' }
 local askLimit   = { 'limit break', 'limit breaks', 'genkai', 'level cap', 'maat', 'level limit' }

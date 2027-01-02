@@ -84,6 +84,11 @@ routes and recipes. These are the rules that they do not share with players:
 | While nobody is near they gain levels, gil, merits, Sparks, Domain Points and sometimes armor by the hour | You have to play |
 | They offer a shortcut to the zone next to where you want to go | You travel |
 | They pass the guild's tests by themselves | You bring the item |
+| The women have the clothes they like to show. They did not buy or win them | You show what you own |
+| A tell reaches them in any zone, also when they are not in the world | The other one has to be online |
+
+Also made up: their age, family, home and dreams, the folk tales they tell, and that the Tarutaru want no romance. What they say about
+the history and the peoples of Vana'diel follows the real story, in our own words.
 
 `ENABLE_ADVENTURERS = false` in `settings/main.lua` removes them.
 

@@ -25,7 +25,14 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] All 22 jobs, support jobs, level 99, merits, sparks gear (part 9)
 - [x] Strong monsters in Escha - Ru'Aun, abjurations, Domain Points, the Sahagin Key (part 10)
 - [x] General questions: best weapon, where to level, what to do next (see Talking in design.md)
+- [x] Chat about anything, 113 women and 37 men, and outfits chosen by looks (part 11)
 - [ ] Try AI chat with a real account. Only a pretend one was tested
+
+**Continue here on the PC.** The work stopped on the Mac on 2 January 2027, with everything pushed.
+
+1. Stop the server, pull, and **build again**: part 11 changed C++. No database update is needed. Then start the server.
+2. Set up AI chat (part 8, "Set up AI chat"). Most free chat needs it, see part 11.
+3. Play, and tick off the "Try it in the game" lists. Part 11 is the newest.
 
 All of this works without the game. Nobody has seen it in the real game yet. The
 Windows setup steps come from the LandSandBoat guides and have not been tried on the PC.
@@ -553,6 +560,54 @@ where 87 things can be fished, but do not fish themselves.
 - [ ] Ask one how to get a Sahagin Key, and do it together. Check whether they get through the coin doors with you
 - [ ] Walk up to a stranger and ask "what should I do now?", "where to level?" and "best weapon for my class?". Ask somebody far
       away the same by tell. See whether the answers help
+
+## Part 11: talk about anything, and dress by looks
+
+How it works is in [design.md](design.md), "Chatting about anything else" and "What they start by themselves".
+
+### How good is the chat?
+
+Another Claude wrote player lines without seeing the answers, and judged them from 0 (misses the point) to 2 (like a person). Each
+set was used once.
+
+| | First set | Second set | Third set (last, 153 lines) |
+|---|---|---|---|
+| Written lines alone, all | 0.92 | 0.99 | 0.95 |
+| Lines it is sure about and answers by itself | | | 1.45 (33 lines) |
+| Lines it would give to the AI chat, answered without it | | | 0.81 (120 lines) |
+
+**So without AI chat about one in three answers misses the point, and with it about 8 in 10 new lines go to the AI.** How good it is
+with AI chat on has not been measured.
+
+- **After somebody says they hurt themselves,** the third set got small talk from the second line on. They now stay serious for the
+  next answers, also with AI chat on. This and clearer answers to players under 18 were added after the scores.
+- **Writing more lines did not help much with new ones.** People say things in too many ways. Most of the gain came from knowing
+  when it is unsure, which is what the AI chat is for.
+- **A wrong fact is worse than a vague answer.** One word like "belt" or "story" used to set off gear or quest advice. Now it has to
+  be a question for them.
+- 28 lines were answered by Claude Haiku 5.5 in place of the real AI chat. They sounded natural. Three weak points are now covered in
+  the instructions of `tools/adventurer_ai.py`, but that was not tried again.
+- An answer takes about 10 ms on the Mac, and now and then up to 200 ms. If the game stutters when you chat, look at `chatter.find`.
+
+### Still to do
+
+- [ ] Set up AI chat with a real account, and play with it for an evening
+- [ ] Choose the limit. 50,000 tokens a day is only about 40 to 50 answers, so about 50 to 60 lines
+      of free chat, and costs at most 2.5 US cents. For long evenings
+      try 500,000 a day and 10,000,000 in 30 days: at most 25 cents a day, and 5 US dollars in 30 days. It is
+      `ADVENTURER_AI_DAILY_TOKENS` and `ADVENTURER_AI_MONTHLY_TOKENS` in `settings/main.lua`
+- [ ] Judge it again with AI chat on, with new player lines. All sets so far are used up
+- [ ] `adventurers_chains.lua`, "carry out a long skillchain in a party", fails now and then, with no skillchain at all. Seen 3 times in
+      about 65 runs, and not in 21 runs of the version before. The reason is not known
+
+To add lines, edit `chatter_lines.lua` directly. Its first lines explain the signs.
+
+### Try it in the game
+
+- [ ] Say hello to a stranger and just talk: the weather, food, a bad day, a joke. Then ask "why?" and "and you?"
+- [ ] Tell one about an exam tomorrow, and see whether they ask the next day
+- [ ] Look at the women in Jeuno. Do their outfits look good, and does a fighting one show hers, too?
+- [ ] See whether anybody talks too much, or answers when you meant somebody else
 
 ## Testing without the game
 

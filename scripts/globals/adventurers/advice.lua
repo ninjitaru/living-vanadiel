@@ -380,28 +380,33 @@ local function describeErrand(adventurer, mind)
 end
 
 -- adventurer is nil for one that is far away
-advice.doing = function(adventurer, mind, player, tell)
-    local notes = mind.notes or {}
-    local text
+advice.doingText = function(adventurer, mind)
+    local notes = mind and mind.notes or {}
     if notes.plan then
-        text = string.format('We are after %s, remember?', gear.pretty(notes.plan.monster or gear.itemName(notes.plan.item)))
+        return string.format('We are after %s, remember?', gear.pretty(notes.plan.monster or gear.itemName(notes.plan.item)))
     elseif notes.quest and notes.quest.way.title then
-        text = string.format('We are doing "%s" together.', notes.quest.way.title)
-    elseif mind.inParty then
-        text = 'I am travelling with the party. Where to next?'
-    else
-        text = describeErrand(adventurer, mind)
-        if mind.travels then
-            text = string.format('I am on the road. %s', text)
-        end
+        return string.format('We are doing "%s" together.', notes.quest.way.title)
+    elseif mind and mind.inParty then
+        return 'I am travelling with the party. Where to next?'
     end
 
+    local text = describeErrand(adventurer, mind or {})
+    return mind and mind.travels and string.format('I am on the road. %s', text) or text
+end
+
+-- The same with who it is, for those who are not in its party
+advice.describeDoing = function(adventurer, mind)
+    local text = advice.doingText(adventurer, mind)
     if adventurer and not mind.inParty then
         local about = string.format('I am %s of level %u.', aJob(adventurer:getMainJob()), adventurer:getMainLvl())
         text        = string.format('%s %s Say "join me" if you want company.', text, about)
     end
 
-    talk.speak(mind, text, tell)
+    return text
+end
+
+advice.doing = function(adventurer, mind, player, tell)
+    talk.speak(mind, advice.describeDoing(adventurer, mind), tell)
 end
 
 -----------------------------------
@@ -411,8 +416,13 @@ end
 local ask =
 {
     doing    = { 'what are you doing', 'what are you up to', 'what you doing', 'what r u doing', 'what u doing', 'whatcha doing', 'wyd', 'where are you going', 'where are you off to', 'are you busy' },
-    lost     = { 'i am lost', 'im lost', 'we are lost', 'got lost', 'lost my way', 'where am i', 'where are we' },
-    next     = { 'what should i do', 'what should we do', 'what shall i do', 'what shall we do', 'what do i do', 'what to do', 'what can i do', 'what can we do', 'what now', 'what next', 'whats next', 'any advice', 'im new', 'i am new', 'new here', 'new player', 'where do i start', 'where to start', 'how do i start', 'where should i start' },
+    lost     = { 'so lost', 'totally lost', 'completely lost', 'i am lost', 'im lost', 'we are lost', 'got lost', 'lost my way', 'where am i', 'where are we' },
+    next     =
+    {
+        'what should i do', 'what should we do', 'what shall i do', 'what shall we do', 'what do i do', 'what to do', 'what can i do', 'what can we do',
+        'what now', 'what next', 'whats next', 'any advice', 'im new', 'i am new', 'new here', 'new player',
+        'where do i start', 'where to start', 'how do i start', 'where should i start',
+    },
     quest    = { 'quest', 'quests', 'mission', 'missions', 'story', 'stories' },
     major    = { 'major', 'main', 'important', 'big', 'critical', 'essential', 'must do', 'key quests' },
     weapon   = { 'weapon', 'weapons' },
@@ -420,7 +430,13 @@ local ask =
     gear     = { 'gear', 'equipment', 'armor', 'bis' },
     ultimate = { 'ultimate', 'ultimates', 'relic weapon', 'mythic', 'mythics', 'empyrean', 'empyrean weapon', 'aeonic', 'aeonics', 'ergon', 'prime weapon', 'rema' },
     max      = { 'max level', 'maximum level', 'highest level', 'top level', 'at max', 'maxed', 'endgame', 'end game', 'level cap', 'at cap', 'best of all', 'in the game' },
-    level    = { 'where to level', 'where should i level', 'where can i level', 'where do i level', 'where can we level', 'where should we level', 'place to level', 'places to level', 'spot to level', 'level up', 'level faster', 'level fast', 'leveling', 'exp', 'experience', 'grind', 'grinding', 'where to hunt', 'where should i hunt', 'where can i hunt', 'what should i hunt', 'hunting ground', 'hunting grounds', 'merit points', 'job points', 'capacity points' },
+    level    =
+    {
+        'where to level', 'where should i level', 'where can i level', 'where do i level', 'where can we level', 'where should we level', 'place to level', 'places to level',
+        'spot to level', 'level up', 'level faster', 'level fast', 'leveling', 'exp', 'experience', 'grind',
+        'grinding', 'where to hunt', 'where should i hunt', 'where can i hunt', 'what should i hunt', 'hunting ground', 'hunting grounds', 'merit points',
+        'job points', 'capacity points',
+    },
 }
 
 -- "Nice exp!" is no question
@@ -467,24 +483,50 @@ local function answerWeapon(mind, player, text, tell)
     return true
 end
 
--- Returns whether it was one of these questions. adventurer is nil for one that is far away.
-advice.answer = function(adventurer, mind, player, said, tell)
-    local text    = inFull(said)
-    local isQuest = says(text, ask.quest)
+-- What goes before any small talk: what it is doing, where somebody is, and what to do next. Returns whether it was that.
+advice.urgent = function(adventurer, mind, player, said, tell)
+    local text = inFull(said)
     if says(text, ask.doing) then
         advice.doing(adventurer, mind, player, tell)
     elseif says(text, ask.lost) then
         advice.lost(mind, player, tell)
-    elseif isQuest and says(text, ask.major) then
+    elseif says(text, ask.quest) and says(text, ask.major) then
         advice.major(mind, player, tell)
-    elseif isQuest or crafting.find(text) then
+    elseif
+        not says(text, ask.quest) and
+        not crafting.find(text) and
+        says(text, ask.next)
+    then
+        advice.next(mind, player, tell)
+    else
+        return false
+    end
+
+    return true
+end
+
+-- Plain questions for the best weapon or a place to hunt. They go before small talk, which has words like "best place" too.
+local plain =
+{
+    weapon = { 'best', 'good weapon', 'better', 'which weapon', 'what weapon', 'what kind of weapon', 'should i use', 'recommend' },
+    level  = { 'where', 'best place', 'good place', 'best spot', 'good spot', 'best way', 'faster', 'how do i', 'how can i' },
+}
+advice.isPlain = function(said)
+    local text     = inFull(said)
+    local isWeapon = (says(text, ask.weapon) or says(text, ask.ultimate)) and not says(text, ask.other)
+    return (isWeapon and says(text, plain.weapon)) or (says(text, ask.level) and says(text, plain.level))
+end
+
+-- Returns whether it was one of these questions. adventurer is nil for one that is far away.
+advice.answer = function(adventurer, mind, player, said, tell)
+    local text    = inFull(said)
+    local isQuest = says(text, ask.quest)
+    if isQuest or crafting.find(text) then
         return false
     elseif answerWeapon(mind, player, text, tell) then
         return true
     elseif says(text, ask.level) and says(text, asks) then
         advice.level(mind, player, tell)
-    elseif says(text, ask.next) then
-        advice.next(mind, player, tell)
     else
         return false
     end

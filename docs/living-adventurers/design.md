@@ -220,6 +220,34 @@ agrees on.
 and allows more of them in longer words. Common English words are never taken for a mistake, so "hear" is
 not "gear". When in doubt they ask "Do you mean Baghnakhs?".
 
+### Chatting about anything else
+
+Talk to them like to another player: gear, quests, the story, the weather, life, jokes, travel, crafting, food, romance, cheeky
+things, wishes, themselves, and how you feel. It works with a first line out of nowhere and with "why?", "you too?" or "tell me
+more" after their answer.
+
+| File | What it does |
+|---|---|
+| `persona.lua` | Makes up a life for each one, always the same: age, family, hobby, food, dream, fear, humour, taste |
+| `chatter_lines.lua` | About 500 kinds of things somebody can say, each with answers for outgoing and for quiet ones |
+| `chatter.lua` | Finds the line that fits, fills it in, and remembers what the two of you are talking about |
+| `advice.lua`, `talk.lua` | The facts: gear, quests, places, recipes. Only when it is really a question for them |
+
+- **They do not repeat themselves.** Each has several answers, and a reason or a story behind most.
+- **The mood stays.** After bad news there are no jokes and no quest tips for a while.
+- **They ask later** how your exam or your trip went.
+- **When somebody is in danger,** nothing is a joke. They always get the same serious answer, which names a crisis line. It
+  never depends on the AI model.
+- **Under 18 means friends only.** Who mentions it gets friendship, also later and also from a partner. The Tarutaru keep to
+  friendship with everybody.
+- **Cheeky is fine, explicit is not.** They turn it down with a joke, then firmly.
+- **Out loud they stay quiet when another player is near** who could be meant. A hello always gets an answer.
+
+Written lines can only cover what somebody thought of. What they are not sure about goes to the AI model, see Chat below. Without
+it they use the closest line or a short "Oh? Tell me more!", and that shows.
+
+### What they start by themselves
+
 In your party they also start by themselves, at most every 90 seconds and once per item:
 
 - **A gift.** Something tradable they do not wear and that is better than yours. It comes through the
@@ -277,6 +305,13 @@ limit. They fight, and leave with you. If the battlefield is full, they say so a
 
 There are 150 (`ADVENTURER_COUNT`): 34 special ones and 116 others, all in `people.lua`. They are created
 one at a time while you play the first time.
+
+**Three of four are women:** 113 women and 37 men. In a world that began before this rule, those that no player has met yet change
+their name and look once. Who knows a player stays as they are, so an old world can be a little off.
+
+**Women also dress by looks.** They fight in the gear with the best stats, and show an outfit they like over it, which is what
+players do with `/lockstyle` (`style.lua`). Each has a taste: elegant, cute, eastern, outdoors, dark, or proud of the armor of
+their job. They change it every week, and only wear what one of their jobs could wear. Stats never change.
 
 - **Special ones** have a fixed personality and a home, for example Saltbeard in Valkurm Dunes. You meet
   them there first. After that they travel too, and come home 4 times in 10.
@@ -541,7 +576,7 @@ Written lines come first, and an AI model only gets what is left. The cheapest w
 
 | Step | Who | Cost |
 |---|---|---|
-| 1. Written lines, spelling mistakes included | Lua | Free |
+| 1. Written lines and facts, when it is clear what is meant. Spelling mistakes included | Lua | Free |
 | 2. Leave out what needs no answer, such as "lol" | Lua | Free |
 | 3. Sort what is left: a question about the game, or just chat? | Claude | About 1,000 tokens |
 | 4. A question about the game goes back to step 1 in clear words | Lua | Free |
@@ -555,8 +590,8 @@ Written lines come first, and an AI model only gets what is left. The cheapest w
 - **The budget is fixed:** 50,000 tokens a day and 1,000,000 in any 30 days. When it is used up, they use written lines until
   tomorrow. The worst case of a call is set aside before it starts, so the limit holds.
 - **Everything is counted** by day and kind. `!aibudget` shows it in the game.
-- **What is sent to Anthropic:** what you typed, your character's name, level and zone, how close you are, and shared memories.
-  Nothing is sent unless you start the program.
+- **What is sent to Anthropic:** what you typed, your character's name, level and zone, how close you are, and shared memories,
+  and the last three things you two said. Nothing is sent unless you start the program.
 
 ## Limits
 

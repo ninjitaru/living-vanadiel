@@ -10,33 +10,162 @@ local words = xi.adventurers.words
 
 -- Real words that are close to something they listen for, so never a spelling mistake
 local realWords = set{
-    'near', 'year', 'hear', 'dear', 'bear', 'wear', 'fear', 'tear', 'gears', 'farm', 'form', 'warm', 'firm', 'fame', 'far', 'from',
-    'there', 'here', 'were', 'where', 'when', 'then', 'them', 'they', 'what', 'that', 'than', 'this', 'thus', 'with', 'wish',
-    'step', 'shop', 'ship', 'stop', 'top', 'later', 'letter', 'better', 'latter', 'water', 'line', 'like', 'live', 'love', 'give',
-    'gave', 'have', 'cave', 'come', 'some', 'same', 'came', 'game', 'name', 'time', 'side', 'tide', 'take', 'make', 'talk', 'walk',
-    'want', 'went', 'sent', 'must', 'most', 'much', 'such', 'each', 'reach', 'teach', 'peach', 'beach', 'craft', 'raft', 'draft',
-    'cook', 'book', 'look', 'took', 'good', 'food', 'wood', 'cloth', 'smith', 'bone', 'gone', 'done', 'none', 'gold', 'cold',
-    'hold', 'told', 'sold', 'help', 'held', 'hell', 'hello', 'call', 'tall', 'ball', 'fall', 'hall', 'well', 'will', 'kill',
+    'near', 'year', 'hear', 'dear', 'bear', 'wear', 'fear', 'tear',
+    'gears', 'farm', 'form', 'warm', 'firm', 'fame', 'far', 'from',
+    'there', 'here', 'were', 'where', 'when', 'then', 'them', 'they',
+    'what', 'that', 'than', 'this', 'thus', 'with', 'wish',
+    'step', 'shop', 'ship', 'stop', 'top', 'later', 'letter', 'better',
+    'latter', 'water', 'line', 'like', 'live', 'love', 'give',
+    'gave', 'have', 'cave', 'come', 'some', 'same', 'came', 'game',
+    'name', 'time', 'side', 'tide', 'take', 'make', 'talk', 'walk',
+    'want', 'went', 'sent', 'must', 'most', 'much', 'such', 'each',
+    'reach', 'teach', 'peach', 'beach', 'craft', 'raft', 'draft',
+    'cook', 'book', 'look', 'took', 'good', 'food', 'wood', 'cloth',
+    'smith', 'bone', 'gone', 'done', 'none', 'gold', 'cold',
+    'hold', 'told', 'sold', 'help', 'held', 'hell', 'hello', 'call',
+    'tall', 'ball', 'fall', 'hall', 'well', 'will', 'kill',
     'find', 'kind', 'mind', 'fine', 'mine', 'friend', 'fight', 'right', 'light', 'might', 'night', 'level', 'never', 'over',
-    'quit', 'quite', 'guest', 'quest', 'best', 'rest', 'test', 'west', 'east', 'last', 'fast', 'just', 'trust', 'drop', 'crop',
-    'root', 'rout', 'route', 'thing', 'think', 'thank', 'thanks', 'your', 'four', 'hour', 'our', 'out', 'put', 'but', 'let', 'get',
-    'got', 'not', 'now', 'how', 'who', 'why', 'way', 'day', 'say', 'may', 'can', 'man', 'ran', 'and', 'any', 'are', 'was', 'saw',
-    'sure', 'pure', 'cure', 'need', 'seed', 'feed', 'ride', 'hide', 'wide', 'king', 'ring', 'sing', 'wing', 'bring', 'going',
-    'doing', 'being', 'sorry', 'story', 'party', 'part', 'port', 'sort', 'short', 'sword', 'word', 'work', 'world', 'use', 'she',
+    'quit', 'quite', 'guest', 'quest', 'best', 'rest', 'test', 'west',
+    'east', 'last', 'fast', 'just', 'trust', 'drop', 'crop',
+    'root', 'rout', 'route', 'thing', 'think', 'thank', 'thanks', 'your',
+    'four', 'hour', 'our', 'out', 'put', 'but', 'let', 'get',
+    'got', 'not', 'now', 'how', 'who', 'why', 'way', 'day',
+    'say', 'may', 'can', 'man', 'ran', 'and', 'any', 'are',
+    'was', 'saw',
+    'sure', 'pure', 'cure', 'need', 'seed', 'feed', 'ride', 'hide',
+    'wide', 'king', 'ring', 'sing', 'wing', 'bring', 'going',
+    'doing', 'being', 'sorry', 'story', 'party', 'part', 'port', 'sort',
+    'short', 'sword', 'word', 'work', 'world', 'use', 'she',
 }
 
 -- They tell nothing about which place or thing somebody means
 local filler = set{
-    'the', 'a', 'an', 'to', 'is', 'my', 'i', 'im', 'you', 'me', 'us', 'we', 'it', 'its', 'get', 'go', 'where', 'how', 'can', 'do',
-    'for', 'in', 'at', 'of', 'and', 'or', 'with', 'want', 'need', 'find', 'please', 'from', 'on', 'what', 'about', 'make', 'some',
-    'way', 'does', 'did', 'will', 'would', 'could', 'who', 'that', 'this', 'your', 'if', 'be', 'are', 'any', 'so', 'by', 'there',
-    'take', 'craft', 'quest', 'help', 'drops', 'drop', 'buy', 'best', 'gear', 'know', 'tell', 'hey', 'hi', 'hello', 'have', 'got',
+    'the', 'a', 'an', 'to', 'is', 'my', 'i', 'im',
+    'you', 'me', 'us', 'we', 'it', 'its', 'get', 'go',
+    'where', 'how', 'can', 'do',
+    'for', 'in', 'at', 'of', 'and', 'or', 'with', 'want',
+    'need', 'find', 'please', 'from', 'on', 'what', 'about', 'make',
+    'some',
+    'way', 'does', 'did', 'will', 'would', 'could', 'who', 'that',
+    'this', 'your', 'if', 'be', 'are', 'any', 'so', 'by',
+    'there',
+    'take', 'craft', 'quest', 'help', 'drops', 'drop', 'buy', 'best',
+    'gear', 'know', 'tell', 'hey', 'hi', 'hello', 'have', 'got',
 }
+
+-- More words that are what they are, and no misspelled name of something else
+for word in string.gmatch([[
+about above after again against ago all almost alone along already also always am another anyone
+anything anyway anywhere around ask asked away back bad bed been before began behind being believe
+below better between big bit black blue both boy bring broke brother brought but call called
+came care carry cat catch change clean close clothes cold color come coming cook could cry
+cup cut dad dance dark day days dead deep did die died different dinner dirty does
+dog doing done door down draw dream dress drink drive dry each early easy eat eight
+else end enough even evening ever every everyone everything eye eyes face fact fall family far
+fast father fear feel feeling feet fell felt few fight find fine finish fire first five
+floor fly follow food foot forever forget forgot found four free friend front full fun funny
+game gave getting girl give glad goes going gone good gotten great green grow guess guy
+guys had half hand happen happy hard has hate head hear heard heart held her here
+high hill him his hit hold home hope hot hour house hug hungry hurt idea inside
+instead into jump just keep kept kid kids kind kiss knew last late later laugh leave
+leaves left less let life light like line list listen little live lived lives living long
+look looked looking lose lost lot love luck mad made man many married may maybe mean
+men might mind mine miss money month more morning most mother move much must myself name
+near never new next nice night nobody none nor nose not nothing now off often old
+once one only open other our out outside over own paid paint part party past pay
+people person pick place play played please point poor pretty problem proud pull put quick quiet
+quite rain ran read ready real really red rest rich right road room run sad said
+same sat save saw say says school sea second see seem seen sell send sent seven
+shall she shoes short should show shut sick side since sing single sister sit six sky
+sleep slow small smell smile snow soft sold something sometimes song soon sorry sound speak spend
+stand star start stay still stone stop story strong stuff stupid such summer sun sure sweet
+table talk ten than thank thanks their them then these they thing things think third those
+though thought three through till time times tired today together told tomorrow tonight too took top
+town tree tried true try trying turn two under until up upon use used very visit
+voice wait walk walking wall wanted wants war warm was wash watch water wear weather week
+weird well went were wet when which while white whole whose why wife win wind winter
+wish within without woman wonder word words work worked working world worry worse worst worth write
+wrong year years yell yellow yes yesterday yet young yourself train twice ways takes taken making
+boxes standing neighbours seat meal wheel heal real beat bear boat coat boot root hair fair
+pair
+]], '%a+') do
+    realWords[word] = true
+end
+
+-- What players type for short. Only what can not be the name of anything.
+local shortFor =
+{
+    smth = 'something', sth = 'something', smthing = 'something', sumthing = 'something', ppl = 'people', peeps = 'people', gud = 'good', gd = 'good',
+    wut = 'what', wat = 'what', whar = 'where', wher = 'where', plz = 'please', pls = 'please', tho = 'though', itll = 'it will',
+    youll = 'you will', theyll = 'they will', whatll = 'what will', thatll = 'that will',
+}
+
+-- How people really say it. "As it is" and "here I am" stay as they are, and so does "I have a sword".
+local shorter =
+{
+    { 'can not',    'can\'t'    },
+    { 'cannot',     'can\'t'    },
+    { 'will not',   'won\'t'    },
+    { 'do not',     'don\'t'    },
+    { 'does not',   'doesn\'t'  },
+    { 'did not',    'didn\'t'   },
+    { 'is not',     'isn\'t'    },
+    { 'are not',    'aren\'t'   },
+    { 'was not',    'wasn\'t'   },
+    { 'were not',   'weren\'t'  },
+    { 'would not',  'wouldn\'t' },
+    { 'could not',  'couldn\'t' },
+    { 'should not', 'shouldn\'t' },
+    { 'have not',   'haven\'t'  },
+    { 'has not',    'hasn\'t'   },
+    { 'I am',       'I\'m'      },
+    { 'I will',     'I\'ll'     },
+    { 'I would',    'I\'d'      },
+    { 'you are',    'you\'re'   },
+    { 'you will',   'you\'ll'   },
+    { 'we are',     'we\'re'    },
+    { 'they are',   'they\'re'  },
+    { 'it is',      'it\'s'     },
+    { 'that is',    'that\'s'   },
+    { 'there is',   'there\'s'  },
+    { 'what is',    'what\'s'   },
+    { 'let us',     'let\'s'    },
+}
+
+-- "What is it", "there it is, all"
+local isShortWord = set{ 'it', 'this', 'that', 'he', 'she', 'they', 'there' }
+local keepsLong   = set{ 'how', 'what', 'where', 'who', 'as', 'than', 'whatever', 'here', 'which', 'way', 'not' }
+
+words.casual = function(text)
+    for _, pair in ipairs(shorter) do
+        for _, each in ipairs({ pair, { (string.gsub(pair[1], '^%l', string.upper)), (string.gsub(pair[2], '^%l', string.upper)) } }) do
+            local isDenial = string.find(each[1], 'not$') ~= nil
+            text = string.gsub(text, '()%f[%a]' .. each[1] .. '%f[%A]()', function(from, to)
+                local before = string.lower(string.match(string.sub(text, 1, from - 1), '(%a+) $') or '')
+                local after  = string.match(text, '^ (%a+)', to)
+                local goesOn = after and not (string.find(each[1], ' is$') and isShortWord[string.lower(after)])
+                if isDenial or (goesOn and not keepsLong[before]) then
+                    return each[2]
+                end
+            end)
+        end
+    end
+
+    return text
+end
+
+-- More of them, out of a text that is spelled right
+words.learn = function(text)
+    for word in string.gmatch(string.lower(text), '%a+') do
+        realWords[word] = true
+    end
+end
 
 -- Only small letters, digits and single spaces
 words.simplify = function(text)
     text = string.gsub(string.lower(text), '\'', '')
-    return (string.gsub(string.gsub(text, '[^%w]+', ' '), '^%s*(.-)%s*$', '%1'))
+    text = string.gsub(string.gsub(text, '[^%w]+', ' '), '^%s*(.-)%s*$', '%1')
+    return (string.gsub(text, '%a+', shortFor))
 end
 
 local function split(text)
@@ -105,16 +234,16 @@ local function isSwapped(a, b)
     return #a == #b and words.mistakes(a, b, 1) == 1 and string.byte(a, 1) + string.byte(a, 2) + string.byte(a, 3) == string.byte(b, 1) + string.byte(b, 2) + string.byte(b, 3)
 end
 
-local function sameWord(typed, wanted)
+words.same = function(typed, wanted)
     if typed == wanted then
         return true
     elseif realWords[typed] or #typed < 3 or #wanted < 3 then
         return false
-    elseif #wanted == 3 then
+    elseif #wanted <= 4 then
         return isSwapped(typed, wanted)
     end
 
-    local count = words.mistakes(typed, wanted, #wanted >= 7 and 2 or 1)
+    local count = words.mistakes(typed, wanted, #wanted >= 9 and 2 or 1)
     return count ~= nil and (count < 2 or string.byte(typed) == string.byte(wanted))
 end
 
@@ -126,7 +255,7 @@ words.says = function(text, phrases)
         for first = 1, #typed - #wanted + 1 do
             local all = true
             for index = 1, #wanted do
-                all = all and sameWord(typed[first + index - 1], wanted[index])
+                all = all and words.same(typed[first + index - 1], wanted[index])
             end
 
             if all then

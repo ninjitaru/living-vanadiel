@@ -6,7 +6,9 @@
 --      written lines, because those know the facts. Only real chat is answered by the model itself.
 -- The game never waits for it: without an answer in time, or without budget, they say something written.
 -----------------------------------
+require('scripts/globals/adventurers/chatter')
 require('scripts/globals/adventurers/company')
+require('scripts/globals/adventurers/persona')
 require('scripts/globals/adventurers/talk')
 require('scripts/globals/adventurers/travel')
 -----------------------------------
@@ -15,7 +17,9 @@ xi.adventurers = xi.adventurers or {}
 xi.adventurers.ai = xi.adventurers.ai or {}
 
 local ai      = xi.adventurers.ai
+local chatter = xi.adventurers.chatter
 local company = xi.adventurers.company
+local persona = xi.adventurers.persona
 local talk    = xi.adventurers.talk
 local travel  = xi.adventurers.travel
 
@@ -24,6 +28,8 @@ local patience  = 12  -- Seconds to wait for an answer
 local lookEvery = 10  -- Seconds between looks at the budget
 local between   = 3   -- Seconds between two questions of one player
 local longest   = 200 -- Letters of a question
+local lasts     = 600 -- Seconds in which it is still the same talk
+local turns     = 3   -- How much of a talk it gets to read
 
 local notHeard = 'I did not get that. Ask me about gear, quests, crafting, skillchains or the way to a place.'
 
@@ -72,8 +78,37 @@ local function clean(text)
     return (string.sub(string.gsub(text, '[^%w%s%.,!%?\'%-]', ''), 1, longest))
 end
 
+-- Keeps what was said, so that the model can go on from there
+ai.note = function(charId, playerId, asked, said)
+    local now  = GetSystemTime()
+    local pair = string.format('%u %u', charId, playerId)
+    local past = ai.last[pair]
+    if not past or now - past.at > lasts then
+        past          = {}
+        ai.last[pair] = past
+    end
+
+    past.at = now
+    table.insert(past, { asked = clean(asked), said = string.sub(said, 1, longest) })
+    if #past > turns then
+        table.remove(past, 1)
+    end
+end
+
+-- Who they are, as persona.lua made them up
+local function describeLife(who, player, bond)
+    local life = persona.of(who.id)
+    if not life then
+        return nil
+    end
+
+    local about = { who = life, self = who, player = player, bond = bond, notes = {} }
+    return chatter.fill(about, string.format('You are a %s, {people}, {age} years old, from {city}. Family: {family}. You like {hobby}, {food} and {myweather}. You dream of: {dream}. You fear: {fear}.', life.isWoman and 'woman' or 'man'))
+end
+
 -- What the model gets to know. Short, because every word costs.
 ai.scene = function(who, player, bond, text)
+    local mind  = AdventurerBody.mindOf(who.id)
     local lines =
     {
         string.format('You: %s, level %u %s, in %s.', who.name, who.level, xi.jobName[who.job][2], travel.zoneName(who.zone)),
@@ -81,6 +116,8 @@ ai.scene = function(who, player, bond, text)
         string.format('The player: %s, level %u, in %s. To you they are: %s.', player:getName(), player:getMainLvl(), travel.zoneName(player:getZoneID()), company.rank(bond)),
     }
 
+    table.insert(lines, 2, describeLife(who, player, bond))
+    table.insert(lines, chatter.around(player, mind))
     for index = 1, 2 do
         local story, when = company.story(who.id, player:getID(), index)
         if story then
@@ -91,13 +128,21 @@ ai.scene = function(who, player, bond, text)
     for _, memory in ipairs(AdventurerBody.memories(who.id, player:getID(), 15)) do
         if memory.kind == 'said' then
             table.insert(lines, string.format('You know about them: %s', memory.detail))
+        elseif memory.kind == 'nick' then
+            table.insert(lines, string.format('They want to be called %s.', memory.detail))
         end
     end
 
-    local before = ai.last[who.id] and ai.last[who.id][player:getID()]
-    if before and GetSystemTime() - before.at < 600 then
-        table.insert(lines, string.format('Before that they said: %s', before.asked))
-        table.insert(lines, string.format('And you said: %s', before.said))
+    if chatter.areOnlyFriends(who, player) then
+        table.insert(lines, 'No romance and no flirting with them, you two are friends.')
+    end
+
+    local before = ai.last[string.format('%u %u', who.id, player:getID())]
+    if before and GetSystemTime() - before.at < lasts then
+        for _, turn in ipairs(before) do
+            table.insert(lines, string.format('They said: %s', turn.asked))
+            table.insert(lines, string.format('You said: %s', turn.said))
+        end
     end
 
     table.insert(lines, string.format('Now they say: %s', clean(text)))
@@ -119,15 +164,16 @@ local function reply(question, text)
 end
 
 -- Passes something on that nobody understood. Returns whether it will be answered.
+-- fallback is what they say when no answer comes.
 ---@param who { id: integer, name: string, level: integer, job: integer, zone: integer, sociability: integer, kindness: integer, courage: integer }
-ai.ask = function(who, player, bond, text, tell)
+ai.ask = function(who, player, bond, text, tell, fallback)
     local id  = player:getID()
     local now = GetSystemTime()
     if ai.problem() or (ai.waiting[id] and now - ai.waiting[id].at < between) then
         return false
     end
 
-    ai.waiting[id] = { who = who, player = id, tell = tell, at = now, text = clean(text) }
+    ai.waiting[id] = { who = who, player = id, tell = tell, at = now, text = clean(text), fallback = fallback }
     AdventurerBody.askAi(who.id, id, tell and 'tell' or 'party', ai.scene(who, player, bond, text))
     return true
 end
@@ -187,14 +233,17 @@ local function take(answer)
     local route, about, feeling, fact, text = string.match(answer.answer, '^([%a_]+)|([^|]*)|(%-?%d)|([^|]*)|(.*)$')
     if not route then
         ai.usage = nil -- Maybe the budget ran out, so look at it again
-        reply(question, notHeard)
+        reply(question, question.fallback or notHeard)
         return
     end
 
     feeling = tonumber(feeling)
     if route == 'chat' then
-        ai.last[answer.charId]                  = ai.last[answer.charId] or {}
-        ai.last[answer.charId][answer.playerId] = { at = GetSystemTime(), asked = question.text, said = text }
+        ai.note(answer.charId, answer.playerId, question.text, text)
+        local mind = AdventurerBody.mindOf(answer.charId)
+        if mind then
+            chatter.keep(mind, { text = text, kept = { id = 'ai' } })
+        end
     end
 
     if fact ~= '' then
@@ -229,7 +278,7 @@ ai.tick = function()
     for id, question in pairs(ai.waiting) do
         if now - question.at > patience then
             ai.waiting[id] = nil
-            reply(question, notHeard)
+            reply(question, question.fallback or notHeard)
         end
     end
 end

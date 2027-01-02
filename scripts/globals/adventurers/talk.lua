@@ -4,6 +4,7 @@
 require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
 require('scripts/globals/adventurers/guide')
+require('scripts/globals/adventurers/persona')
 require('scripts/globals/adventurers/travel')
 require('scripts/globals/adventurers/words')
 -----------------------------------
@@ -17,17 +18,20 @@ xi.adventurers.helping = xi.adventurers.helping or {}
 xi.adventurers.company = xi.adventurers.company or {}
 xi.adventurers.ai = xi.adventurers.ai or {}
 xi.adventurers.advice = xi.adventurers.advice or {}
+xi.adventurers.chatter = xi.adventurers.chatter or {}
 
 -- advice, ai, bonds, chains, company, helping and work are filled in by files that need this one first
 local advice   = xi.adventurers.advice
 local ai       = xi.adventurers.ai
 local bonds    = xi.adventurers.bonds
+local chatter  = xi.adventurers.chatter
 local chains   = xi.adventurers.chains
 local company  = xi.adventurers.company
 local crafting = xi.adventurers.crafting
 local gear     = xi.adventurers.gear
 local guide    = xi.adventurers.guide
 local helping  = xi.adventurers.helping
+local persona  = xi.adventurers.persona
 local talk     = xi.adventurers.talk
 local travel   = xi.adventurers.travel
 local words    = xi.adventurers.words
@@ -36,8 +40,8 @@ local work     = xi.adventurers.work
 local lineLength  = 110 -- Letters that fit in one chat line
 local offerExpiry = 90  -- Seconds to say yes
 local tipEvery    = 90  -- Seconds between ideas they bring up themselves
+local hearRange   = 20  -- Yalms in which another player may be the one who is meant
 local talkRange   = 8   -- Yalms in which something said out loud is meant for them, whatever it is about
-local notHeard    = 'I did not get that. Ask me where to level, what to do next, about weapons, gear, quests, crafting, skillchains or the way to a place.'
 
 -----------------------------------
 -- Speaking
@@ -77,7 +81,7 @@ end
 -- Long answers come out a line at a time. tell is a player id for a private answer.
 talk.speak = function(mind, text, tell)
     mind.lines = mind.lines or {}
-    for _, line in ipairs(talk.split(text)) do
+    for _, line in ipairs(talk.split(words.casual(text))) do
         table.insert(mind.lines, { text = line, tell = tell })
     end
 end
@@ -351,9 +355,42 @@ talk.adviseItem = function(mind, player, itemId, ways, opening, tell)
     end
 end
 
-talk.adviseGear = function(mind, player, tell)
-    local wishes = gear.wishes(player)
-    if #wishes == 0 then
+local slotWords =
+{
+    { { 'head', 'helmet', 'helm', 'hat', 'headgear' },                      xi.slot.HEAD   },
+    { { 'body armor', 'chest', 'body', 'robe', 'mail' },                    xi.slot.BODY   },
+    { { 'hands', 'gloves', 'gauntlets', 'mittens' },                        xi.slot.HANDS  },
+    { { 'legs', 'pants', 'trousers', 'leggings', 'cuisses' },               xi.slot.LEGS   },
+    { { 'feet', 'boots', 'shoes' },                                         xi.slot.FEET   },
+    { { 'shield', 'off hand' },                                             xi.slot.SUB    },
+    { { 'necklace', 'neck', 'amulet' },                                     xi.slot.NECK   },
+    { { 'belt', 'waist', 'sash' },                                          xi.slot.WAIST  },
+    { { 'earring', 'earrings' },                                            xi.slot.EAR1   },
+    { { 'ring', 'rings' },                                                  xi.slot.RING1  },
+    { { 'cape', 'cloak', 'mantle', 'back piece' },                          xi.slot.BACK   },
+    { { 'bow', 'gun', 'crossbow', 'ranged weapon' },                        xi.slot.RANGED },
+    { { 'weapon', 'sword', 'axe', 'dagger', 'staff', 'katana', 'scythe', 'spear', 'club' }, xi.slot.MAIN },
+}
+
+-- The part of the gear somebody asks for, or nil
+local function slotIn(text)
+    for _, entry in ipairs(slotWords) do
+        if words.says(text, entry[1]) then
+            return entry[2]
+        end
+    end
+end
+
+-- slot: only this part
+talk.adviseGear = function(mind, player, tell, slot)
+    local wishes = slot and { gear.best(player, slot) } or gear.wishes(player)
+    if slot and #wishes == 0 then
+        talk.speak(mind, string.format('For your %s I know nothing better at your level. Keep what you have.', gear.slotNames[slot]), tell)
+        return
+    elseif slot then
+        talk.adviseItem(mind, player, wishes[1].item, wishes[1].ways, string.format('For your %s? %s.', gear.slotNames[slot], gear.itemName(wishes[1].item)), tell)
+        return
+    elseif #wishes == 0 then
         talk.speak(mind, 'You are wearing the best I know of for your level. Nice!', tell)
         return
     end
@@ -376,7 +413,7 @@ talk.offerCraft = function(adventurer, mind, player, recipe, tell)
     local name  = gear.itemName(recipe.item)
     local craft = crafting.names[recipe.craft]
     if crafting.canMake(adventurer, recipe) then
-        talk.speak(mind, string.format('%s? I can make that.', name), tell)
+        talk.speak(mind, string.format('%s? I can make that. It takes %s.', name, crafting.describeNeeds(recipe)), tell)
         work.takeOrder(adventurer, mind, player, recipe)
         return
     end
@@ -574,26 +611,50 @@ end
 
 local says = words.says
 
-local yes         = { 'yes', 'yeah', 'yep', 'sure', 'ok', 'okay', 'please', 'lets go', 'go' }
+local yes         = { 'yes', 'yeah', 'yea', 'ya', 'yup', 'yep', 'sure', 'ok', 'okay', 'please', 'lets go', 'go' }
 local no          = { 'no', 'nope', 'not now', 'later', 'no thanks' }
 local stop        = { 'stop', 'cancel', 'never mind', 'nevermind', 'forget it' }
-local askPlace    = { 'get to', 'go to', 'way to', 'where is', 'wheres', 'take me', 'take us', 'route', 'travel to', 'directions', 'reach', 'get there' }
-local askItem     = { 'where', 'how', 'get', 'find', 'drops', 'farm', 'need' }
+local askPlace    = { 'get to', 'go to', 'way to', 'where is', 'wheres', 'take me', 'take us', 'route', 'travel to', 'directions', 'reach', 'get there', 'shortcut', 'way from' }
+local wants       = { 'i need', 'we need', 'i want', 'want to', 'i should', 'should i', 'looking for', 'help me', 'teach me', 'how do i' }
+local tells       = set{
+    'i', 'my', 'she', 'he', 'they', 'we', 'the', 'it',
+    'there', 'that', 'this', 'you', 'your', 'just', 'its', 'maybe',
+    'yeah', 'ok', 'im',
+}
+local askItem     = { 'where', 'how', 'get', 'find', 'drops', 'farm', 'need', 'recipe' }
 local askGear     = { 'gear', 'bis', 'equipment', 'equip', 'upgrade', 'upgrades', 'armor', 'weapon' }
+local askPart     =
+{
+    'where do i get', 'where can i get', 'where can i find', 'where do i find', 'where to get', 'where do i buy', 'where can i buy', 'i need',
+    'need a', 'need new', 'best', 'better', 'good', 'which', 'recommend', 'looking for',
+    'upgrade my', 'what about', 'how about', 'just the',
+}
 local askTravel   = { 'travel', 'fast travel', 'get around' }
 local askFarm     = { 'farm', 'farming' }
 local askExplain  = { 'how', 'what', 'explain', 'tell me', 'use', 'unlock' }
 
 local askChain    = { 'skillchain', 'skillchains', 'skill chain', 'skill chains', 'magic burst', 'magic bursts', 'weapon skill', 'weaponskill', 'burst' }
 local askCraft    = { 'craft', 'crafting', 'synth', 'synthesis' }
-local askMake     = { 'make', 'craft', 'synth', 'build', 'forge' }
+local askMake     = { 'make', 'craft', 'synth', 'build', 'forge', 'recipe', 'ingredients', 'need for', 'needed for' }
+local askSupport  = { 'subjob', 'sub job', 'support job', 'second job' }
 local askQuest    = { 'quest', 'quests', 'something to do' }
+local askAnyQuest =
+{
+    'any quest', 'any quests', 'a quest', 'some quest', 'some quests', 'good quest', 'good quests', 'best quest',
+    'best quests', 'which quest', 'which quests', 'what quest', 'what quests', 'quest for me', 'quests for me', 'next quest',
+    'quests should', 'quest should',
+}
 local askTogether = { 'together', 'with me', 'help me', 'help', 'do the', 'do a', 'lets do', 'start' }
 local sayDone     = { 'next', 'done', 'did it', 'finished', 'whats next', 'what next', 'what now' }
 local askFriend   = { 'friend', 'friends' }
 local askUnfriend = { 'unfriend', 'not my friend', 'remove friend' }
 local askWho      = { 'who', 'where', 'list', 'show' }
-local askJoin     = { 'join me', 'join us', 'join my party', 'party up', 'come with me', 'team up', 'come here', 'come to me', 'come join', 'come', 'join' }
+local askJoin     =
+{
+    'join me', 'join us', 'join my party', 'party up', 'come with me', 'team up', 'come here', 'come to me',
+    'come join', 'please come', 'you come', 'wanna come', 'want to come', 'come along', 'wanna join', 'want to join',
+    'you join',
+}
 local askYou      = { 'your level', 'who are you', 'your job' }
 local askHelp     = { 'help', 'help me' }
 
@@ -717,61 +778,146 @@ local function askAgain(mind, player, name, question, tell)
     offer(mind, player, { kind = 'meant', text = string.format('%s %s', question, name) })
 end
 
--- About a place or a thing they could name. Returns whether it was.
-local function answerName(adventurer, mind, player, text, tell)
-    local wantsPlace = says(text, askPlace)
-    local wantsCraft = says(text, askMake)
-    if wantsPlace then
-        local zone, sure = travel.findZone(text)
-        local other      = sure ~= 'exact' and select(2, gear.findItem(text))
-        if zone and other ~= 'exact' then
-            if sure == 'guess' then
-                askAgain(mind, player, travel.zoneName(zone), 'way to', tell)
-            else
-                talk.giveDirections(mind, player, zone, tell)
-            end
+-- "What's the longest quest you ever did?" wants a story and not a quest. "Why does every hat look bad on me" wants no hat.
+local aboutThem =
+{
+    ' you ever ', ' you did ', ' you like ', ' you love ', ' you hate ', ' you think ', ' yourself ', ' urself ',
+    ' u ever ', ' u like ', ' u think ', ' did you ', ' did u ', ' are you ', ' r u ', ' your favorite ',
+    ' your favourite ', ' your first ', ' your last ', ' makes me ', ' make me look ', ' come on ', ' come back ',
+}
 
-            return true
-        end
-    end
-
-    -- The story, and the quests that matter most
-    local entry = guide.find(player, text)
-    if entry then
-        helping.tellStory(mind, player, entry, says(text, askTogether), tell)
+local function isAboutThem(simple)
+    local isChoice = string.find(simple, ' or ', 1, true) and not string.find(simple, ' or not') and not says(simple, askPlace)
+    if isChoice or string.find(simple, '^why ') or string.find(simple, '^i bet ') then
         return true
     end
 
-    -- Without the word quest it has to be the very name of one
-    local isQuest = says(text, askQuest)
-    if isQuest or says(text, askTogether) then
-        local found, sure = gear.findQuest(text)
-        if found and (sure == 'exact' or (isQuest and sure ~= 'guess')) then
-            talk.speak(mind, describeQuest(player, found.quest, found.items), tell)
-            if says(text, askTogether) then
-                helping.start(mind, player, wayOfQuest(found.quest), tell)
-            else
-                helping.offer(mind, player, wayOfQuest(found.quest), tell)
-            end
-
+    local padded = string.format(' %s ', simple)
+    for _, phrase in ipairs(aboutThem) do
+        if string.find(padded, phrase, 1, true) then
             return true
         end
     end
 
-    if wantsPlace or wantsCraft or says(text, askItem) then
-        local item, sure = gear.findItem(text)
-        if item and sure == 'guess' then
-            askAgain(mind, player, gear.itemName(item), wantsCraft and 'make' or 'where to get', tell)
-        elseif item and wantsCraft and crafting.recipeFor(item) then
-            talk.offerCraft(adventurer, mind, player, crafting.recipeFor(item), tell)
-        elseif item then
-            talk.adviseItem(mind, player, item, gear.ways(player, item), string.format('%s?', gear.itemName(item)), tell)
-        end
+    return false
+end
 
-        return item ~= nil
+-- "gear" alone asks for something, and so does "any good quests". "my boss blamed me for the quest" does not.
+local function asksFor(text)
+    local count  = select(2, string.gsub(text, '%S+', ''))
+    local simple = words.simplify(text)
+    if isAboutThem(simple) then
+        return false
+    elseif count <= 3 or string.find(text, '?', 1, true) then
+        return true
+    elseif says(text, wants) then
+        return true
     end
 
-    return false
+    return not tells[string.match(simple, '^%a+') or ''] and says(text, { 'where', 'how', 'what', 'which', 'any', 'can you', 'could you', 'give me', 'show me', 'tell me', 'lets', 'let us' })
+end
+
+-- About the way to a place. Returns whether it was.
+local function answerPlace(mind, player, text, tell, mayGuess)
+    if not says(text, askPlace) then
+        return false
+    end
+
+    local zone, sure = travel.findZone(text)
+    local other      = sure ~= 'exact' and select(2, gear.findItem(text))
+    if
+        not zone or
+        other == 'exact' or
+        (sure == 'guess' and not mayGuess)
+    then
+        return false
+    end
+
+    if sure == 'guess' then
+        askAgain(mind, player, travel.zoneName(zone), 'way to', tell)
+    else
+        talk.giveDirections(mind, player, zone, tell)
+    end
+
+    return true
+end
+
+-- The story, and the quests that matter most
+local function answerStory(mind, player, text, tell)
+    local isSupport = says(text, askSupport)
+    local support   = isSupport and guide.findSupport(player)
+    if isSupport and player:hasJob(xi.job.NONE) then
+        talk.speak(mind, 'You have your support job already! Change it in your Mog House, or ask me which one goes well with yours.', tell)
+        return true
+    end
+
+    local isMeant = asksFor(text) or says(text, askTogether) or says(text, askQuest)
+    local entry   = support or (isMeant and guide.find(player, text))
+    if not entry then
+        return false
+    end
+
+    helping.tellStory(mind, player, entry, says(text, askTogether), tell)
+    return true
+end
+
+-- A quest by its name. Without the word quest it has to be the very name of one.
+local function answerQuest(mind, player, text, tell)
+    local isQuest    = says(text, askQuest)
+    local isTogether = says(text, askTogether)
+    if not isQuest and not isTogether then
+        return false
+    end
+
+    local found, sure = gear.findQuest(text)
+    if
+        not found or
+        (sure ~= 'exact' and (not isQuest or sure == 'guess'))
+    then
+        return false
+    end
+
+    talk.speak(mind, describeQuest(player, found.quest, found.items), tell)
+    if isTogether then
+        helping.start(mind, player, wayOfQuest(found.quest), tell)
+    else
+        helping.offer(mind, player, wayOfQuest(found.quest), tell)
+    end
+
+    return true
+end
+
+-- Where a thing comes from, or how to make it
+local function answerItem(adventurer, mind, player, text, tell, mayGuess)
+    local wantsCraft = says(text, askMake)
+    local isItem     = wantsCraft or says(text, askPlace) or says(text, askItem)
+    if not isItem or not asksFor(text) then
+        return false
+    end
+
+    local item, sure = gear.findItem(text)
+    if not item or (sure == 'guess' and not mayGuess) then
+        return false
+    end
+
+    local recipe = wantsCraft and crafting.recipeFor(item)
+    if sure == 'guess' then
+        askAgain(mind, player, gear.itemName(item), wantsCraft and 'make' or 'where to get', tell)
+    elseif recipe then
+        talk.offerCraft(adventurer, mind, player, recipe, tell)
+    else
+        talk.adviseItem(mind, player, item, gear.ways(player, item), string.format('%s?', gear.itemName(item)), tell)
+    end
+
+    return true
+end
+
+-- About a place or a thing they could name. mayGuess: a name that is only a bit like it counts, too. Returns whether it was.
+local function answerName(adventurer, mind, player, text, tell, mayGuess)
+    return answerPlace(mind, player, text, tell, mayGuess) or
+        answerStory(mind, player, text, tell) or
+        answerQuest(mind, player, text, tell) or
+        answerItem(adventurer, mind, player, text, tell, mayGuess)
 end
 
 -- About what they can do for a player. Each has the words that ask for it. The first that fits answers.
@@ -787,8 +933,11 @@ local topics =
         askQuest,
         function(adventurer, mind, player, text, tell)
             local way = says(text, askTogether) and helping.findFor(player)
+            local count = select(2, string.gsub(text, '%S+', ''))
             if way then
                 helping.start(mind, player, way, tell)
+            elseif count > 5 and not says(text, askAnyQuest) then
+                talk.speak(mind, 'Which quest is it? I do not know that one under this name. Tell me what it is called, or who gave it to you, and I think hard.', tell)
             else
                 talk.adviseQuest(mind, player, tell)
             end
@@ -797,7 +946,8 @@ local topics =
     {
         askGear,
         function(adventurer, mind, player, text, tell)
-            talk.adviseGear(mind, player, tell)
+            mind.notes.gearAt = GetSystemTime()
+            talk.adviseGear(mind, player, tell, slotIn(text))
         end,
     },
     {
@@ -844,70 +994,231 @@ local function describeSelf(adventurer, mind)
     }
 end
 
--- About the two of them: feelings, memories, and what they left unfinished. Returns whether it was.
-local function answerHeart(adventurer, mind, player, text, tell)
+-- What the two of them left unfinished. Returns whether it was about that.
+local function answerResume(adventurer, mind, player, text, tell)
     local title = company.resume(adventurer:getID(), player:getID(), text)
     local found = title and gear.findQuest(title)
+    local entry = title and not found and guide.findTitle(title)
+    if not found and not entry then
+        return false
+    end
+
+    talk.speak(mind, string.format('We were in the middle of "%s".', title), tell)
     if found then
-        talk.speak(mind, string.format('We were in the middle of "%s".', title), tell)
         helping.start(mind, player, wayOfQuest(found.quest), tell)
-        return true
-    end
-
-    local entry = title and guide.findTitle(title)
-    if entry then
-        talk.speak(mind, string.format('We were in the middle of "%s".', title), tell)
+    else
         helping.tellStory(mind, player, entry, true, tell)
-        return true
     end
 
-    local answer = company.feelings(describeSelf(adventurer, mind), player:getID(), mind.bond, text)
-    if answer then
-        talk.speak(mind, answer, tell)
-    end
-
-    return answer ~= nil
+    return true
 end
 
--- Things that go before everything else: stop, go on, yes, no, and what it knows by name. Returns whether it answered.
+-- What goes before everything else: stop, and yes and no to an offer. Returns whether it answered.
 local function answerFirst(adventurer, mind, player, text, tell, offered)
-    local notes = mind.notes
-    if says(text, stop) then
+    local notes   = mind.notes
+    local isShort = select(2, string.gsub(text, '%S+', '')) <= 4
+    if
+        says(text, stop) and
+        (offered or notes.plan or notes.quest or notes.together)
+    then
         notes.offer    = nil
         notes.plan     = nil
         notes.quest    = nil
         notes.together = nil
         work.dropOrder(adventurer, mind)
         talk.speak(mind, 'All right, forget it.', tell)
-    elseif notes.quest and says(text, sayDone) then
+    elseif notes.quest and isShort and says(text, sayDone) then
         helping.skip(mind, tell)
-    elseif says(text, askChain) then
-        chains.explain(adventurer, mind, player, tell)
-    elseif
-        advice.answer(adventurer, mind, player, text, tell) or
-        (not offered and answerHeart(adventurer, mind, player, text, tell)) or
-        answerName(adventurer, mind, player, text, tell)
-    then
-        return true
-    elseif offered and says(text, no) then
+    elseif offered and isShort and says(text, no) then
         notes.offer = nil
         talk.speak(mind, 'No problem.', tell)
-    elseif offered and says(text, yes) then
+    elseif offered and isShort and says(text, yes) then
         notes.offer = nil
         accept[offered.kind](adventurer, mind, player, offered, tell)
     else
-        return false
+        return answerResume(adventurer, mind, player, text, tell)
     end
 
     return true
 end
 
+-- Gear, quests, places, crafting: what it knows by name or can do. Returns whether it answered.
+local function answerFacts(adventurer, mind, player, text, tell)
+    local isShort = select(2, string.gsub(text, '%S+', '')) <= 4
+    if says(text, askChain) then
+        chains.explain(adventurer, mind, player, tell)
+        return true
+    elseif not isShort and isAboutThem(words.simplify(text)) then
+        return false
+    elseif
+        advice.answer(adventurer, mind, player, text, tell) or
+        answerName(adventurer, mind, player, text, tell)
+    then
+        return true
+    end
+
+    -- "where do I get a shield", and "what about the legs" after a talk about gear
+    local slot     = slotIn(text)
+    local isRecent = mind.notes.gearAt and GetSystemTime() - mind.notes.gearAt < 180
+    if slot and (isRecent or says(text, askPart)) then
+        mind.notes.gearAt = GetSystemTime()
+        talk.adviseGear(mind, player, tell, slot)
+        return true
+    end
+
+    local craft = crafting.find(text)
+    if (craft or says(text, askCraft)) and asksFor(text) then
+        talkOfCrafting(adventurer, mind, player, craft, tell)
+        return true
+    elseif says(text, askExplain) and travel.explain(text) then
+        talk.speak(mind, travel.explain(text), tell)
+        return true
+    end
+
+    return false
+end
+
+-- The same for a mere word like "gear" or "help", and for names that are only nearly right. Returns whether it answered.
+local function answerLoosely(adventurer, mind, player, text, tell)
+    if not asksFor(text) then
+        return false
+    end
+
+    local isShort = select(2, string.gsub(text, '%S+', '')) <= 2
+    for _, topic in ipairs(topics) do
+        if
+            says(text, topic[1]) or
+            (topic[1] == askJoin and isShort and says(text, { 'come', 'join' }))
+        then
+            topic[2](adventurer, mind, player, text, tell)
+            return true
+        end
+    end
+
+    if says(text, askTravel) then
+        talk.speak(mind, 'You can walk, ride a chocobo, take a ferry or airship, or use home points, survival guides, outposts, teleport spells and waypoints. Ask me how any of them works, or how to get somewhere.', tell)
+        return true
+    end
+
+    -- A name that is only a bit like it, if there is not much else in the question
+    return answerName(adventurer, mind, player, text, tell, select(2, string.gsub(text, '%S+', '')) <= 6)
+end
+
+-- Says what chatter.lua came up with. What that is not sure about goes to the AI first, if there is one. Returns whether
+-- somebody answers.
+local function chat(who, mind, player, found, text, tell, isSorted)
+    if not found or found.text == '' then
+        return found ~= nil
+    elseif
+        not isSorted and
+        not found.isSure and
+        ai.ask(who, player, mind.bond, text, tell, found.text)
+    then
+        return true
+    end
+
+    local said = chatter.keep(mind, found)
+    ai.note(who.id, player:getID(), text, said)
+    talk.speak(mind, said, tell)
+    return true
+end
+
+-- Whether no other player is near who could be meant
+local function isAlone(player)
+    for _, other in pairs(player:getZone():getPlayers()) do
+        if
+            other:getID() ~= player:getID() and
+            not AdventurerBody.isAdventurer(other:getID()) and
+            other:checkDistance(player) <= hearRange
+        then
+            return false
+        end
+    end
+
+    return true
+end
+
+local function calls(text)
+    return says(text, askJoin) or (says(text, { 'come', 'join' }) and not isAboutThem(words.simplify(text)))
+end
+
+local function greets(text)
+    return says(text, { 'hi', 'hello', 'hey', 'yo', 'hiya', 'greetings', 'good morning', 'good evening', 'good day', 'howdy', 'sup' })
+end
+
+-- Whether they talk with each other, and whether this is for them. Not everything that somebody says out loud is.
+local function isMeant(adventurer, mind, player, byTell)
+    local notes     = mind.notes
+    local isTalking = notes.talked ~= nil and GetSystemTime() - notes.talked.at < 60
+    local isNear    = isTalking and adventurer:checkDistance(player) <= talkRange
+    return isTalking, byTell or mind.inParty or isNear or isAlone(player)
+end
+
+-- Advice, gear, quests and places. Returns whether it answered.
+local function answerUseful(adventurer, mind, player, text, tell)
+    if
+        not chatter.isSad(mind) and
+        advice.urgent(adventurer, mind, player, text, tell)
+    then
+        return true
+    end
+
+    return answerFacts(adventurer, mind, player, text, tell)
+end
+
+-- From the surest answer to the vaguest
+local function answerBest(adventurer, mind, player, text, tell, isSorted)
+    local byTell = tell ~= nil
+    local isTalking, isForMe = isMeant(adventurer, mind, player, byTell)
+    if
+        not chatter.isInDanger(mind) and
+        advice.isPlain(text) and
+        advice.answer(adventurer, mind, player, text, tell)
+    then
+        chatter.turnTo(mind)
+        return
+    end
+
+    local who     = describeSelf(adventurer, mind)
+    local isNoise = not byTell and ai.isNoise(text)
+    local isSmall = isNoise and not mind.inParty and not isTalking
+    local found   = chatter.find(who, adventurer, mind, player, mind.bond, text)
+    if (isSmall or not isForMe) and not greets(text) then
+        found = nil
+    end
+
+    if found and found.isFirst then
+        chat(who, mind, player, found, text, tell, isSorted)
+        return
+    elseif answerUseful(adventurer, mind, player, text, tell) then
+        chatter.turnTo(mind)
+        return
+    elseif found and not found.isShape then
+        chat(who, mind, player, found, text, tell, isSorted)
+        return
+    elseif answerLoosely(adventurer, mind, player, text, tell) then
+        chatter.turnTo(mind)
+        return
+    elseif not isForMe or isNoise then
+        return
+    end
+
+    SetServerVariable(talk.unknownCount, GetServerVariable(talk.unknownCount) + 1)
+    if
+        found and
+        (byTell or isTalking or string.find(text, '?', 1, true))
+    then
+        chat(who, mind, player, found, text, tell, isSorted)
+    elseif not isSorted then
+        ai.ask(who, player, mind.bond, text, tell)
+    end
+end
+
 -- Someone said something and this adventurer is the one to answer. isSorted: the AI put it into these words, so do not ask it
 -- again.
 xi.adventurers.onHear = function(adventurer, mind, player, text, byTell, isSorted)
-    local notes   = mind.notes
     local tell    = byTell and player:getID() or nil
-    local offered = notes.offer
+    local offered = mind.notes.offer
     bonds.with(adventurer, mind, player)
 
     -- Nobody walks off in the middle of a talk. In a party it has to keep up.
@@ -922,50 +1233,8 @@ xi.adventurers.onHear = function(adventurer, mind, player, text, byTell, isSorte
         offered = nil
     end
 
-    if answerFirst(adventurer, mind, player, text, tell, offered) then
-        return
-    end
-
-    local craft = crafting.find(text)
-    if craft or says(text, askCraft) then
-        talkOfCrafting(adventurer, mind, player, craft, tell)
-        return
-    elseif says(text, askExplain) and travel.explain(text) then
-        talk.speak(mind, travel.explain(text), tell)
-        return
-    end
-
-    for _, topic in ipairs(topics) do
-        if says(text, topic[1]) then
-            topic[2](adventurer, mind, player, text, tell)
-            return
-        end
-    end
-
-    if says(text, askTravel) then
-        talk.speak(mind, 'You can walk, ride a chocobo, take a ferry or airship, or use home points, survival guides, outposts, teleport spells and waypoints. Ask me how any of them works, or how to get somewhere.', tell)
-        return
-    end
-
-    local who    = describeSelf(adventurer, mind)
-    local answer = company.smallTalk(who, player:getID(), mind.bond, text)
-    if answer then
-        talk.speak(mind, answer, tell)
-        return
-    end
-
-    -- Only an AI could answer this. The count shows how often that is.
-    local isForMe = byTell or mind.inParty or adventurer:checkDistance(player) <= talkRange
-    if not isForMe or (not byTell and ai.isNoise(text)) then
-        return
-    end
-
-    local isQuestion = byTell or string.find(text, '?', 1, true) ~= nil
-
-    SetServerVariable(talk.unknownCount, GetServerVariable(talk.unknownCount) + 1)
-    local isPassedOn = not isSorted and ai.ask(who, player, mind.bond, text, tell)
-    if not isPassedOn and isQuestion then
-        talk.speak(mind, notHeard, tell)
+    if not answerFirst(adventurer, mind, player, text, tell, offered) then
+        answerBest(adventurer, mind, player, text, tell, isSorted)
     end
 end
 
@@ -973,25 +1242,7 @@ end
 -- A tell to one that is not around
 -----------------------------------
 
-local farNames
 local farMinds = {}
-
--- Only the brain knows them while they are not in a zone with a player, so the name comes from the list of everybody
-local function farName(charId)
-    if not farNames then
-        farNames     = {}
-        local people = xi.adventurers.people
-        for _, person in ipairs(people.special) do
-            farNames[GetAdventurerId(person[1]) or 0] = person[1]
-        end
-
-        for _, name in ipairs(people.names) do
-            farNames[GetAdventurerId(name) or 0] = name
-        end
-    end
-
-    return farNames[charId]
-end
 
 -- Enough of a mind to answer with. What it talked about with this player stays for a while.
 local function farMind(charId, player)
@@ -1036,7 +1287,7 @@ xi.adventurers.onHearFar = function(charId, player, text, isSorted)
         who = friend.id == charId and friend or who
     end
 
-    if who and says(text, askJoin) then
+    if who and calls(text) then
         local refusal = talk.join(charId, player)
         player:printToPlayer(refusal or 'On my way!', xi.msg.channel.SYSTEM_3)
         return
@@ -1044,31 +1295,38 @@ xi.adventurers.onHearFar = function(charId, player, text, isSorted)
 
     local mind     = farMind(charId, player)
     local isFriend = who ~= nil
-    who            = who or { id = charId, name = farName(charId), sociability = mind.sociability }
-    if not who.name then
+    local person   = persona.of(charId)
+    who            = who or (person and { id = charId, name = person.name, sociability = mind.sociability })
+    if not who then
         return
     end
 
+    who.zone     = who.zone or mind.zone
+    who.level    = who.level or mind.levelNow or 1
+    who.job      = who.job or mind.favouriteJob
+    who.kindness = mind.kindness or 50
+
+    mind.bond     = bond
     local offered = mind.notes.offer
     local invite  = isFriend and 'Say "come" and I will be there.' or 'But we have to meet first. Come and find me!'
+    local found   = chatter.find(who, nil, mind, player, bond, text)
     if offered and offered.till >= mind.now and says(text, yes) then
         mind.notes.offer = nil
-        company.write(who.name, player, string.format('Gladly! %s', invite))
-        return
-    elseif answerFar(mind, player, text, id) then
-        for _, line in ipairs(mind.lines) do
-            company.write(who.name, player, line.text)
-        end
-
-        return
+        talk.speak(mind, string.format('Gladly! %s', invite))
+    elseif found and found.isFirst then
+        chat(who, mind, player, found, text, id, isSorted)
+    elseif
+        not chatter.isInDanger(mind) and
+        advice.urgent(nil, mind, player, text, id)
+    then
+        chatter.turnTo(mind)
+    elseif calls(text) then
+        talk.speak(mind, string.format('That is easier to show than to write. %s', invite))
+    elseif not answerFar(mind, player, text, id) then
+        chat(who, mind, player, found, text, id, isSorted)
     end
 
-    local answer = company.feelings(who, id, bond, text) or company.smallTalk(who, id, bond, text)
-    if answer then
-        company.write(who.name, player, answer)
-    elseif isSorted or not isFriend or not ai.ask(who, player, bond, text, id) then
-        company.write(who.name, player, string.format('That is easier to show than to write. %s', invite))
+    for _, line in ipairs(mind.lines or {}) do
+        company.write(who.name, player, line.text)
     end
 end
-
-return talk

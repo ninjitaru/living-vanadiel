@@ -756,6 +756,9 @@ SkillchainInfo = {}
 ---@field canUse fun(charId: integer, ability: xi.jobAbility): boolean
 ---@field learnJob fun(charId: integer, job: xi.job, level: integer)
 ---@field setFavourites fun(charId: integer, favourite: xi.job, second: xi.job): boolean
+---@field recast fun(charId: integer, name: string, race: xi.race, face: integer): boolean
+---@field everybody fun(): { id: integer, name: string, nation: xi.nation, race: xi.race, face: integer, isKnown: boolean }[]
+---@field dress fun(charId: integer, items: table<xi.slot, xi.item>)
 ---@field favourites fun(): table<integer, integer>
 ---@field undecided fun(): { id: integer, name: string }[]
 ---@field setBlueMagic fun(charId: integer, spells: xi.magic.spell[])

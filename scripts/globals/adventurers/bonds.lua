@@ -110,6 +110,12 @@ bonds.greet = function(adventurer, mind, player)
         elseif story then
             talk.speak(mind, string.format('I still think of %s, %s.', story, when))
         end
+
+        -- "Tell me, how did your exam go?"
+        local hope = xi.adventurers.chatter.askHope(adventurer:getID(), player:getID())
+        if hope then
+            talk.speak(mind, hope)
+        end
     end
 
     bond.lastSeen = GetSystemTime()

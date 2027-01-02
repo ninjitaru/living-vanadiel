@@ -166,7 +166,7 @@ local twin =
 gear.slotNames =
 {
     [xi.slot.MAIN ] = 'weapon',
-    [xi.slot.SUB  ] = 'off hand',
+    [xi.slot.SUB  ] = 'shield hand',
     [xi.slot.RANGED] = 'ranged weapon',
     [xi.slot.HEAD ] = 'headgear',
     [xi.slot.BODY ] = 'body armor',
@@ -715,6 +715,21 @@ end
 
 gear.levelOf = function(itemId)
     return infoOf(itemId).level
+end
+
+-- Whether any job they know can wear it, which is all it takes to show it
+gear.canShow = function(someone, itemId)
+    local info = infoOf(itemId)
+    for job = xi.job.WAR, info and xi.job.RUN or 0 do
+        if
+            bit.band(info.jobs, bit.lshift(1, job - 1)) ~= 0 and
+            someone:getJobLevel(job) >= info.level
+        then
+            return true
+        end
+    end
+
+    return false
 end
 
 -- The best weapons for someone's job at any level, whatever they have now: { item, slot, score, ways }. For those who shoot it

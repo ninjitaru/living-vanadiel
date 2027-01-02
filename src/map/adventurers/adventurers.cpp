@@ -61,6 +61,7 @@
 #include "packets/c2s/0x036_item_transfer.h"
 #include "packets/c2s/0x041_trophy_entry.h"
 #include "packets/c2s/0x042_trophy_absence.h"
+#include "packets/c2s/0x053_lockstyle.h"
 #include "packets/c2s/0x05b_eventend.h"
 #include "packets/c2s/0x05e_maprect.h"
 #include "packets/c2s/0x06f_group_leave.h"
@@ -311,6 +312,8 @@ auto newMind(const Adventurer& adventurer) -> sol::table
     const auto& personality = adventurer.personality;
     auto        mind        = lua.create_table_with("courage", personality.courage, "kindness", personality.kindness, "curiosity", personality.curiosity, "patience", personality.patience, "sociability", personality.sociability, "favouriteJob", personality.favouriteJob, "secondJob", personality.secondJob, "errand", adventurer.errand, "errandSince", adventurer.errandSince);
     mind["home"]            = adventurer.homeZone;
+    mind["zone"]            = adventurer.zoneId;
+    mind["levelNow"]        = adventurer.level;
     return mind;
 }
 
@@ -1325,6 +1328,95 @@ auto setFavourites(const uint32 charId, const uint8 favourite, const uint8 secon
     adventurer.personality.secondJob    = second;
     db::preparedStmt("UPDATE adventurers SET favourite_job = ?, second_job = ? WHERE charid = ?", favourite, second, charId);
     return true;
+}
+
+// Who somebody is can only change before anyone could know it
+auto recast(const uint32 charId, const std::string& name, const uint8 race, const uint8 face) -> bool
+{
+    const auto it = gRoster.find(charId);
+    if (it == gRoster.end() || it->second.online || !isValidName(name) || race < 1 || race > 8 || face > 15)
+    {
+        return false;
+    }
+
+    auto& adventurer = it->second;
+    if (adventurer.name != name)
+    {
+        const auto taken = db::preparedStmt("SELECT charid FROM chars WHERE charname = ?", name);
+        if (!taken || taken->rowsCount() != 0)
+        {
+            return false;
+        }
+    }
+
+    // What only fits the old body stays behind
+    const auto isSaved = db::transaction(
+        [&]
+        {
+            db::preparedStmt("UPDATE chars SET charname = ? WHERE charid = ?", name, charId);
+            db::preparedStmt("UPDATE char_look SET race = ?, face = ? WHERE charid = ?", race, face, charId);
+        });
+    if (isSaved)
+    {
+        adventurer.name = name;
+    }
+
+    return isSaved;
+}
+
+// Everybody by id, name, nation and look, and whether a player knows them
+auto everybody() -> sol::table
+{
+    auto found = lua.create_table();
+    if (const auto rset = db::preparedStmt("SELECT adventurers.charid, chars.nation, race, face, EXISTS(SELECT 1 FROM adventurer_bonds WHERE adventurer_bonds.charid = adventurers.charid AND "
+                                           "(met > 0 OR is_friend = 1)) AS known FROM adventurers JOIN char_look USING(charid) JOIN chars USING(charid) ORDER BY adventurers.charid"))
+    {
+        while (rset->next())
+        {
+            if (const auto it = gRoster.find(rset->get<uint32>("charid")); it != gRoster.end())
+            {
+                found.add(lua.create_table_with("id", it->first, "name", it->second.name, "nation", rset->get<uint8>("nation"), "race", rset->get<uint8>("race"), "face", rset->get<uint8>("face"), "isKnown", rset->get<uint32>("known") != 0));
+            }
+        }
+    }
+
+    return found;
+}
+
+// Shows other clothes than it wears, with the same request a player sends. items: what to show, by slot. What it does not own yet
+// goes to its Mog Safe. Without any item it shows what it wears.
+void dress(const uint32 charId, const sol::table& items)
+{
+    auto* PSession = onlineSession(charId);
+    if (PSession == nullptr)
+    {
+        return;
+    }
+
+    auto*      PChar  = PSession->PChar.get();
+    const auto packet = makePacket<GP_CLI_COMMAND_LOCKSTYLE>();
+    auto*      fields = packet->as<GP_CLI_COMMAND_LOCKSTYLE>();
+    fields->Mode      = static_cast<uint8>(items.empty() ? GP_CLI_COMMAND_LOCKSTYLE_MODE::Disable : GP_CLI_COMMAND_LOCKSTYLE_MODE::Set);
+    fields->Count     = items.empty() ? 0 : SLOT_FEET + 1;
+    for (uint8 slot = SLOT_MAIN; slot < fields->Count; ++slot)
+    {
+        const auto itemId             = items.get_or(slot, uint16{ 0 });
+        fields->Items[slot].EquipKind = slot;
+        fields->Items[slot].ItemNo    = itemId;
+        if (itemId == 0 || charutils::HasItem(PChar, itemId, IncludeRecycleBin::No))
+        {
+            continue;
+        }
+
+        auto PItem   = xi::items::spawn(itemId);
+        auto storing = ItemClaimTransaction::start(PChar);
+        if (!PItem || !storing || !storing->give(xi::Container::MogSafe, std::move(PItem), Silence(true)) || !storing->commit())
+        {
+            fields->Items[slot].ItemNo = 0;
+        }
+    }
+
+    fields->process(PSession, PChar);
 }
 
 // Those who still have to choose what they like to be
@@ -2473,6 +2565,9 @@ void registerBody()
     body.set_function("learnJob", &learnJob);
     body.set_function("changeJob", &changeJob);
     body.set_function("setFavourites", &setFavourites);
+    body.set_function("recast", &recast);
+    body.set_function("everybody", &everybody);
+    body.set_function("dress", &dress);
     body.set_function("favourites", &favourites);
     body.set_function("undecided", &undecided);
     body.set_function("canUse", &canUse);

@@ -176,6 +176,22 @@ end
 -- The cheapest shop price of everything in a recipe. Things nobody sells count as this much.
 local notSold = 400
 
+-- All that goes into one, as a list in words
+crafting.describeNeeds = function(recipe)
+    local counts = {}
+    local list   = { { recipe.crystal, 1 } }
+    for _, itemId in ipairs(recipe.ingredients) do
+        if not counts[itemId] then
+            counts[itemId] = { itemId, 0 }
+            table.insert(list, counts[itemId])
+        end
+
+        counts[itemId][2] = counts[itemId][2] + 1
+    end
+
+    return crafting.listItems(list)
+end
+
 local function costOf(someone, recipe)
     local cost  = 0
     local hunts = 0

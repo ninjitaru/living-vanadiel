@@ -9,6 +9,7 @@ require('scripts/globals/adventurers/ai')
 require('scripts/globals/adventurers/arena')
 require('scripts/globals/adventurers/bonds')
 require('scripts/globals/adventurers/chains')
+require('scripts/globals/adventurers/chatter')
 require('scripts/globals/adventurers/company')
 require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/escha')
@@ -20,6 +21,7 @@ require('scripts/globals/adventurers/people')
 require('scripts/globals/adventurers/plays')
 require('scripts/globals/adventurers/roles')
 require('scripts/globals/adventurers/spellbook')
+require('scripts/globals/adventurers/style')
 require('scripts/globals/adventurers/supplies')
 require('scripts/globals/adventurers/tactics')
 require('scripts/globals/adventurers/talk')
@@ -43,6 +45,7 @@ local magic     = xi.adventurers.magic
 local plays     = xi.adventurers.plays
 local roles     = xi.adventurers.roles
 local spellbook = xi.adventurers.spellbook
+local style     = xi.adventurers.style
 local supplies  = xi.adventurers.supplies
 local tactics   = xi.adventurers.tactics
 local talk      = xi.adventurers.talk
@@ -211,6 +214,7 @@ local function prepare(adventurer, mind)
     travel.learn(adventurer)
     crafting.learnRanks(adventurer)
 
+    style.dress(adventurer, mind)
     mind.readyJob     = job
     mind.readyLevel   = level
     mind.readySupport = support

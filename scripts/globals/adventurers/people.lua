@@ -3,14 +3,16 @@
 -- keep coming back to it. The others can be anywhere that suits their level.
 -----------------------------------
 require('scripts/globals/homepoint')
+require('scripts/globals/adventurers/persona')
 require('scripts/globals/adventurers/roles')
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
 xi.adventurers.people = xi.adventurers.people or {}
 
-local people = xi.adventurers.people
-local roles  = xi.adventurers.roles
+local people  = xi.adventurers.people
+local persona = xi.adventurers.persona
+local roles   = xi.adventurers.roles
 
 local job  = xi.job
 local race = xi.race
@@ -23,19 +25,19 @@ people.special =
     -- San d'Oria
     { 'Audemar',    zone.SOUTHERN_SAN_DORIA,    12, race.ELVAAN_M, job.PLD, 90, 70, 20, 60, 80, xi.nation.SANDORIA },
     { 'Liselle',    zone.NORTHERN_SAN_DORIA,    18, race.ELVAAN_F, job.WHM, 40, 95, 30, 90, 70, xi.nation.SANDORIA },
-    { 'Corbinel',   zone.PORT_SAN_DORIA,         6, race.HUME_M,   job.THF, 30, 40, 90, 20, 95, xi.nation.SANDORIA },
+    { 'Corisande',  zone.PORT_SAN_DORIA,         6, race.HUME_F,   job.THF, 30, 40, 90, 20, 95, xi.nation.SANDORIA },
     { 'Yvraine',    zone.WEST_RONFAURE,          5, race.ELVAAN_F, job.BRD, 60, 60, 70, 50, 40, xi.nation.SANDORIA },
-    { 'Tancrede',   zone.LA_THEINE_PLATEAU,     17, race.ELVAAN_M, job.DRG, 80, 50, 60, 40, 30, xi.nation.SANDORIA },
+    { 'Tiphaine',   zone.LA_THEINE_PLATEAU,     17, race.ELVAAN_F, job.DRG, 80, 50, 60, 40, 30, xi.nation.SANDORIA },
     { 'Ghislane',   zone.JUGNER_FOREST,         24, race.ELVAAN_F, job.DRK, 70, 30, 95, 30, 35, xi.nation.SANDORIA },
 
     -- Bastok
     { 'Brunhold',   zone.BASTOK_MINES,          15, race.GALKA,    job.MNK, 85, 65, 20, 80, 25, xi.nation.BASTOK },
     { 'Karolina',   zone.BASTOK_MARKETS,        10, race.HUME_F,   job.BLM, 50, 55, 80, 40, 90, xi.nation.BASTOK },
-    { 'Ironmoss',   zone.PORT_BASTOK,           22, race.GALKA,    job.WAR, 95, 45, 15, 70, 20, xi.nation.BASTOK },
+    { 'Ingrun',     zone.PORT_BASTOK,           22, race.HUME_F,   job.WAR, 95, 45, 15, 70, 20, xi.nation.BASTOK },
     { 'Dietmar',    zone.METALWORKS,            30, race.HUME_M,   job.SCH, 45, 60, 65, 95, 50, xi.nation.BASTOK },
     { 'Wilhelmine', zone.NORTH_GUSTABERG,        4, race.HUME_F,   job.PLD, 75, 70, 60, 30, 85, xi.nation.BASTOK },
-    { 'Graystone',  zone.KONSCHTAT_HIGHLANDS,   19, race.GALKA,    job.RUN, 90, 80, 40, 85, 15, xi.nation.BASTOK },
-    { 'Sieghard',   zone.PASHHOW_MARSHLANDS,    26, race.HUME_M,   job.COR, 65, 35, 75, 50, 40, xi.nation.BASTOK },
+    { 'Gundrada',   zone.KONSCHTAT_HIGHLANDS,   19, race.HUME_F,   job.RUN, 90, 80, 40, 85, 15, xi.nation.BASTOK },
+    { 'Sieglinde',  zone.PASHHOW_MARSHLANDS,    26, race.HUME_F,   job.COR, 65, 35, 75, 50, 40, xi.nation.BASTOK },
 
     -- Windurst
     { 'Popokko',    zone.WINDURST_WATERS,        9, race.TARU_M,   job.BLM, 35, 60, 95, 25, 95, xi.nation.WINDURST },
@@ -43,43 +45,75 @@ people.special =
     { 'Tazhna',     zone.WINDURST_WOODS,        14, race.MITHRA,   job.BRD, 70, 50, 85, 20, 80, xi.nation.WINDURST },
     { 'Ryumomo',    zone.PORT_WINDURST,          7, race.TARU_F,   job.GEO, 55, 75, 70, 60, 85, xi.nation.WINDURST },
     { 'Sahjira',    zone.EAST_SARUTABARUTA,      5, race.MITHRA,   job.MNK, 85, 45, 65, 15, 60, xi.nation.WINDURST },
-    { 'Miklovo',    zone.TAHRONGI_CANYON,       18, race.TARU_M,   job.PLD, 98, 55, 55, 30, 90, xi.nation.WINDURST },
+    { 'Milulu',     zone.TAHRONGI_CANYON,       18, race.TARU_F,   job.PLD, 98, 55, 55, 30, 90, xi.nation.WINDURST },
     { 'Rehnya',     zone.MERIPHATAUD_MOUNTAINS, 28, race.MITHRA,   job.RNG, 75, 40, 90, 35, 45, xi.nation.WINDURST },
 
     -- Jeuno and the ports
-    { 'Valdric',    zone.LOWER_JEUNO,           35, race.HUME_M,   job.PLD, 80, 60, 40, 60, 65, xi.nation.BASTOK },
+    { 'Valdrada',   zone.LOWER_JEUNO,           35, race.HUME_F,   job.PLD, 80, 60, 40, 60, 65, xi.nation.BASTOK },
     { 'Oriane',     zone.UPPER_JEUNO,           40, race.ELVAAN_F, job.WHM, 45, 90, 35, 90, 55, xi.nation.SANDORIA },
     { 'Shantolu',   zone.PORT_JEUNO,            33, race.TARU_F,   job.BLM, 60, 30, 85, 20, 95, xi.nation.WINDURST },
     { 'Halvardt',   zone.RULUDE_GARDENS,        50, race.GALKA,    job.WAR, 90, 50, 25, 75, 20, xi.nation.BASTOK },
     { 'Merrick',    zone.SELBINA,               20, race.HUME_M,   job.COR, 50, 65, 80, 55, 90, xi.nation.BASTOK },
     { 'Nashira',    zone.MHAURA,                21, race.MITHRA,   job.RDM, 60, 70, 75, 60, 70, xi.nation.WINDURST },
-    { 'Kazuho',     zone.NORG,                  55, race.HUME_M,   job.SAM, 95, 30, 45, 65, 15, xi.nation.BASTOK },
+    { 'Kazuha',     zone.NORG,                  55, race.HUME_F,   job.SAM, 95, 30, 45, 65, 15, xi.nation.BASTOK },
     { 'Tijahra',    zone.KAZHAM,                32, race.MITHRA,   job.NIN, 80, 60, 70, 40, 80, xi.nation.WINDURST },
-    { 'Dunewalker', zone.RABAO,                 45, race.GALKA,    job.SAM, 85, 70, 60, 95, 30, xi.nation.BASTOK },
+    { 'Dunyazha',   zone.RABAO,                 45, race.MITHRA,   job.SAM, 85, 70, 60, 95, 30, xi.nation.BASTOK },
 
     -- The wild
     { 'Saltbeard',  zone.VALKURM_DUNES,         16, race.GALKA,    job.WAR, 70, 85, 30, 95, 70, xi.nation.BASTOK },
     { 'Emmeline',   zone.BUBURIMU_PENINSULA,    20, race.HUME_F,   job.WHM, 55, 88, 65, 70, 60, xi.nation.WINDURST },
     { 'Frostine',   zone.BEAUCEDINE_GLACIER,    42, race.ELVAAN_F, job.SMN, 70, 35, 60, 80, 20, xi.nation.SANDORIA },
-    { 'Quillon',    zone.QUFIM_ISLAND,          24, race.HUME_M,   job.RDM, 65, 60, 55, 50, 75, xi.nation.SANDORIA },
+    { 'Quilla',     zone.QUFIM_ISLAND,          24, race.HUME_F,   job.RDM, 65, 60, 55, 50, 75, xi.nation.SANDORIA },
     { 'Oldroot',    zone.THE_SANCTUARY_OF_ZITAH, 48, race.GALKA,   job.WHM, 50, 92, 50, 98, 25, xi.nation.WINDURST },
 }
 
--- Everybody else
+-- Everybody else, in the order in which they appear. Three of four are women, whatever ADVENTURER_COUNT is. { name, race }
 people.names =
 {
-    'Aldwin',    'Berengar',  'Cateline',  'Dorvane',   'Eglantine', 'Fulcard',   'Gerswinde', 'Hadrien',   'Isolde',    'Joscelin',
-    'Kunibert',  'Leofric',   'Mathilde',  'Norbert',   'Odalric',   'Perrine',   'Quennel',   'Rosamund',  'Sigwald',   'Theobald',
-    'Ursoline',  'Volkmar',   'Wendelin',  'Ysabeau',   'Zacharie',  'Ansgar',    'Brigida',   'Clothild',  'Drogon',    'Emeric',
-    'Fabrizia',  'Gaspard',   'Hedwiga',   'Ingomar',   'Jehanne',   'Konradin',  'Lothaire',  'Melisende', 'Nivard',    'Ottokar',
-    'Philomene', 'Reinhild',  'Sebald',    'Tristane',  'Ulbrecht',  'Vivienne',  'Wolfram',   'Zelinde',   'Bobodda',   'Chichiri',
-    'Dudumaro',  'Fafaro',    'Gugumi',    'Hohoppa',   'Jajalo',    'Kekeru',    'Lulupe',    'Mamorio',   'Nanako',    'Papayo',
-    'Rarimi',    'Susuki',    'Totorro',   'Yuyuko',    'Zozonna',   'Kororo',    'Pipiran',   'Momolu',    'Tetemo',    'Ririka',
-    'Ashkara',   'Behnuri',   'Chahla',    'Dahliyah',  'Fahrii',    'Jaleena',   'Khilra',    'Lehkoni',   'Mahrii',    'Nahzuri',
-    'Pahreen',   'Qiltara',   'Rhaskia',   'Sohrii',    'Tahmina',   'Velkhari',  'Yahliya',   'Zahrani',   'Amberfist', 'Bouldergaze',
-    'Coalbrow',  'Deepvein',  'Emberjaw',  'Flintback', 'Gravelsong', 'Hammerfell', 'Kindlerock', 'Loamhand', 'Mossback', 'Oakenmaw',
-    'Quarrymane', 'Rustmantle', 'Slatebreaker', 'Thundermane', 'Umberclaw', 'Basaltine', 'Cedarbark', 'Duskmane', 'Eldergrip', 'Fernwhisper',
-    'Garnette',  'Hollis',    'Ivarre',    'Jocosa',    'Lennart',   'Marisol',
+    { 'Gerswinde', race.HUME_F }, { 'Cateline', race.ELVAAN_F }, { 'Chichiri', race.TARU_F }, { 'Berengar', race.HUME_M },
+    { 'Ashkara', race.MITHRA }, { 'Mathilde', race.HUME_F }, { 'Eglantine', race.ELVAAN_F }, { 'Aldwin', race.ELVAAN_M },
+    { 'Gugumi', race.TARU_F }, { 'Behnuri', race.MITHRA }, { 'Rosamund', race.HUME_F }, { 'Dudumaro', race.TARU_M },
+    { 'Isolde', race.ELVAAN_F }, { 'Lulupe', race.TARU_F }, { 'Chahla', race.MITHRA }, { 'Bouldergaze', race.GALKA },
+    { 'Brigida', race.HUME_F }, { 'Perrine', race.ELVAAN_F }, { 'Nanako', race.TARU_F }, { 'Leofric', race.HUME_M },
+    { 'Dahliyah', race.MITHRA }, { 'Hedwiga', race.HUME_F }, { 'Ysabeau', race.ELVAAN_F }, { 'Dorvane', race.ELVAAN_M },
+    { 'Rarimi', race.TARU_F }, { 'Fahrii', race.MITHRA }, { 'Reinhild', race.HUME_F }, { 'Mamorio', race.TARU_M },
+    { 'Jehanne', race.ELVAAN_F }, { 'Susuki', race.TARU_F }, { 'Jaleena', race.MITHRA }, { 'Coalbrow', race.GALKA },
+    { 'Zelinde', race.HUME_F }, { 'Melisende', race.ELVAAN_F }, { 'Yuyuko', race.TARU_F }, { 'Lennart', race.HUME_M },
+    { 'Khilra', race.MITHRA }, { 'Clothild', race.HUME_F }, { 'Tristane', race.ELVAAN_F }, { 'Hadrien', race.ELVAAN_M },
+    { 'Zozonna', race.TARU_F }, { 'Lehkoni', race.MITHRA }, { 'Fabrizia', race.HUME_F }, { 'Papayo', race.TARU_M },
+    { 'Vivienne', race.ELVAAN_F }, { 'Kororo', race.TARU_F }, { 'Mahrii', race.MITHRA }, { 'Flintback', race.GALKA },
+    { 'Garnette', race.HUME_F }, { 'Ivarre', race.ELVAAN_F }, { 'Pipiran', race.TARU_F }, { 'Hollis', race.HUME_M },
+    { 'Nahzuri', race.MITHRA }, { 'Jocosa', race.HUME_F }, { 'Aveline', race.ELVAAN_F }, { 'Joscelin', race.ELVAAN_M },
+    { 'Momolu', race.TARU_F }, { 'Pahreen', race.MITHRA }, { 'Marisol', race.HUME_F }, { 'Totorro', race.TARU_M },
+    { 'Blanchefleur', race.ELVAAN_F }, { 'Ririka', race.TARU_F }, { 'Qiltara', race.MITHRA }, { 'Gravelsong', race.GALKA },
+    { 'Philomene', race.HUME_F }, { 'Celestine', race.ELVAAN_F }, { 'Bobodda', race.TARU_F }, { 'Konradin', race.HUME_M },
+    { 'Rhaskia', race.MITHRA }, { 'Ursoline', race.HUME_F }, { 'Delphine', race.ELVAAN_F }, { 'Gaspard', race.ELVAAN_M },
+    { 'Hohoppa', race.TARU_F }, { 'Sohrii', race.MITHRA }, { 'Kunigunde', race.HUME_F }, { 'Jajalo', race.TARU_M },
+    { 'Fleurette', race.ELVAAN_F }, { 'Jajali', race.TARU_F }, { 'Tahmina', race.MITHRA }, { 'Mossback', race.GALKA },
+    { 'Leonore', race.HUME_F }, { 'Giselle', race.ELVAAN_F }, { 'Kekeru', race.TARU_F }, { 'Volkmar', race.HUME_M },
+    { 'Velkhari', race.MITHRA }, { 'Adelheid', race.HUME_F }, { 'Honorine', race.ELVAAN_F }, { 'Theobald', race.ELVAAN_M },
+    { 'Tetemi', race.TARU_F }, { 'Yahliya', race.MITHRA }, { 'Ottilie', race.HUME_F }, { 'Tetemo', race.TARU_M },
+    { 'Oriabelle', race.ELVAAN_F }, { 'Mumuri', race.TARU_F }, { 'Zahrani', race.MITHRA }, { 'Oakenmaw', race.GALKA },
+    { 'Sunniva', race.HUME_F }, { 'Sabine', race.ELVAAN_F }, { 'Papaya', race.TARU_F }, { 'Wolfram', race.HUME_M },
+    { 'Amberiya', race.MITHRA }, { 'Annika', race.HUME_F }, { 'Solenne', race.ELVAAN_F }, { 'Emeric', race.ELVAAN_M },
+    { 'Fafari', race.TARU_F }, { 'Kindiri', race.MITHRA }, { 'Theodora', race.HUME_F }, { 'Slatebreaker', race.GALKA },
+    { 'Yolande', race.ELVAAN_F }, { 'Cocotte', race.TARU_F }, { 'Loamila', race.MITHRA }, { 'Zacharie', race.ELVAAN_M },
+    { 'Valeska', race.HUME_F }, { 'Henrike', race.HUME_F }, { 'Lisbeth', race.HUME_F }, { 'Eldergrip', race.GALKA },
+}
+
+-- What some were called before, in a world that began with other people. A new one is made when a player knows the old one.
+people.formerly =
+{
+    Corbinel = 'Corisande', Tancrede = 'Tiphaine', Ironmoss = 'Ingrun', Graystone = 'Gundrada',
+    Sieghard = 'Sieglinde', Miklovo = 'Milulu', Valdric = 'Valdrada', Kazuho = 'Kazuha',
+    Dunewalker = 'Dunyazha', Quillon = 'Quilla', Fulcard = 'Aveline', Kunibert = 'Blanchefleur',
+    Norbert = 'Celestine', Odalric = 'Delphine', Quennel = 'Kunigunde', Sigwald = 'Fleurette',
+    Wendelin = 'Jajali', Ansgar = 'Leonore', Drogon = 'Giselle', Ingomar = 'Adelheid',
+    Lothaire = 'Honorine', Nivard = 'Tetemi', Ottokar = 'Ottilie', Sebald = 'Oriabelle',
+    Ulbrecht = 'Mumuri', Fafaro = 'Sunniva', Amberfist = 'Sabine', Deepvein = 'Papaya',
+    Emberjaw = 'Amberiya', Hammerfell = 'Annika', Kindlerock = 'Solenne', Loamhand = 'Fafari',
+    Quarrymane = 'Kindiri', Rustmantle = 'Theodora', Thundermane = 'Yolande', Umberclaw = 'Cocotte',
+    Basaltine = 'Loamila', Cedarbark = 'Valeska', Duskmane = 'Henrike', Fernwhisper = 'Lisbeth',
 }
 
 -- Where the ordinary ones begin, by nation
@@ -182,7 +216,7 @@ people.settleJobs = function()
     return #undecided
 end
 
-local function createOrdinary(name)
+local function createOrdinary(name, kin)
     -- More beginners than veterans
     local level  = 1 + math.floor(98 * math.randomFloat(0, 1) ^ 2.2)
     local nation = math.randomInt(0, 2)
@@ -193,7 +227,50 @@ local function createOrdinary(name)
     end
 
     local favourite, second = pairFor(people.rarestJob())
-    return create({ name = name, level = level, nation = nation, job = favourite, secondJob = second }, start)
+    return create({ name = name, race = kin, level = level, nation = nation, job = favourite, secondJob = second }, start)
+end
+
+-- In a world that began with other people, those that no player knows yet become who they are in the lists above
+people.recast = function()
+    local raceOf = {}
+    for _, person in ipairs(people.special) do
+        raceOf[person[1]] = person[4]
+    end
+
+    for _, person in ipairs(people.names) do
+        raceOf[person[1]] = person[2]
+    end
+
+    local count = 0
+    for _, someone in ipairs(AdventurerBody.everybody()) do
+        local name = people.formerly[someone.name] or someone.name
+        if
+            not someone.isKnown and
+            raceOf[name] and
+            (name ~= someone.name or raceOf[name] ~= someone.race) and
+            AdventurerBody.recast(someone.id, name, raceOf[name], someone.face)
+        then
+            count = count + 1
+        end
+    end
+
+    persona.forget()
+    return count
+end
+
+-- Whether somebody of this name is there, also by the name from before
+local function isThere(name)
+    if GetAdventurerId(name) then
+        return true
+    end
+
+    for before, now in pairs(people.formerly) do
+        if now == name and GetAdventurerId(before) then
+            return true
+        end
+    end
+
+    return false
 end
 
 local nextPerson = 1
@@ -203,20 +280,21 @@ local isSettled  = false
 xi.adventurers.populate = function(wanted)
     if not isSettled then
         isSettled = true
+        people.recast()
         people.settleJobs()
     end
 
     while wanted do
         local special = people.special[nextPerson]
-        local name    = people.names[nextPerson - #people.special]
+        local person  = people.names[nextPerson - #people.special]
         nextPerson    = nextPerson + 1
-        if special and not GetAdventurerId(special[1]) then
+        if special and not isThere(special[1]) then
             createSpecial(special)
             return true
-        elseif name and not GetAdventurerId(name) then
-            createOrdinary(name)
+        elseif person and not isThere(person[1]) then
+            createOrdinary(unpack(person))
             return true
-        elseif not special and not name then
+        elseif not special and not person then
             return false
         end
     end

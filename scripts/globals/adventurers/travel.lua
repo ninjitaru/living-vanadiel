@@ -229,7 +229,15 @@ travel.findZone = function(text)
         loadZoneNames()
     end
 
-    return words.find(text, zoneIndex)
+    -- "From Windurst to Jeuno" is about Jeuno
+    local simple = words.simplify(text)
+    local target = string.match(simple, ' from .- to (.+)') or string.match(simple, '^from .- to (.+)') or string.match(simple, '(.+) from ')
+    local zone, sure, name = words.find(target or text, zoneIndex)
+    if target and not zone then
+        return words.find(text, zoneIndex)
+    end
+
+    return zone, sure, name
 end
 
 -----------------------------------
