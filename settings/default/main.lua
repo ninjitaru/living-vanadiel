@@ -340,7 +340,8 @@ xi.settings.main =
     REVIVE_STREAK_RESET = 600,   -- Seconds alive after which deaths are counted from the start again.
 
     -- STRONG MONSTERS IN ESCHA - RU'AUN
-    -- Eleven of them wait there for a party. They drop Eschite Ore for the best armor and give Domain Points for Zurim in Norg.
+    -- Eleven of them wait there for a party. They drop Eschite Ore and rare materials for the best armor,
+    -- and give Domain Points for Zurim in Norg. This is an idea of this fork, see docs/living-adventurers/not-the-real-game.md.
     ESCHA_HUNT_RESPAWN = 600, -- Seconds until one comes back. 0 = they never appear. (Retail = 0, players call them with items)
 
     -- SKILLCHAIN HELP

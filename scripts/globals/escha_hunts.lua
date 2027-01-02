@@ -2,6 +2,7 @@
 -- The strong monsters of Escha - Ru'Aun, for a party of six
 -- Each waits at its own place and comes back a while after it fell. Everyone who was there gets Domain Points, which Zurim in
 -- Norg takes for abjurations and more. What they drop is in data/zones/escha_ruaun/mobs.yaml.
+-- This is an idea of this fork, see docs/living-adventurers/not-the-real-game.md.
 -- All of them are where people can walk to from the entrance. The portals to the other islands cost silt, which nothing
 -- gives in this server.
 -- https://www.bg-wiki.com/ffxi/Category:Escha

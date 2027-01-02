@@ -108,16 +108,17 @@ describe('Adventurers and the strong monsters of Escha', function()
         end), string.format('Expected "%s", got "%s"', text, table.concat(heard, ' ')))
     end
 
-    -- The first armor of item level 119 that an abjuration gives and this one can wear
-    local function findArmor(someone, isMissing)
+    -- The first armor of item level 119 that an abjuration gives and this one can wear. isRare: it takes more than the ore.
+    local function findArmor(someone, isRare)
         local best
         for itemId, source in pairs(sources) do
             local trade = source.abjurations and source.abjurations[1]
             if
                 trade and
-                (trade[8] ~= nil) == isMissing and
+                trade[9] and
+                (trade[9] ~= gear.eschiteOre) == isRare and
                 xi.adventurers.crafting.recipeFor(trade[2]) and
-                GetReadOnlyItem(itemId):getReqLvl() == 99 and
+                GetReadOnlyItem(itemId):getILvl() == 119 and
                 someone:canEquipItem(itemId) and
                 (not best or itemId < best)
             then
@@ -163,20 +164,69 @@ describe('Adventurers and the strong monsters of Escha', function()
         expectAnswer('You need the Chains of Promathia missions up to "The Mothercrystals"')
     end)
 
-    it('only recommend armor somebody can finish', function()
+    it('never recommend armor nobody can finish when the strong monsters stay away', function()
         player = xi.test.world:spawnPlayer({ job = xi.job.WAR, level = 99 })
-        local blocked = findArmor(player, true)
-        local way     = gear.ways(player, blocked)[1]
-        assert(string.find(gear.describeWay(player, way), 'that is only in the A.M.A.N. Trove, in about 1 chest in 75', 1, true), gear.describeWay(player, way))
+        local rare = findArmor(player, true)
+        local ore  = findArmor(player, false)
+        xi.test.world:setSetting('main.ESCHA_HUNT_RESPAWN', 0)
+        assert(#gear.ways(player, gear.eschiteOre) == 0, 'Expected no ore')
+        assert(not gear.hunt(player, xi.item.ORMOLU_INGOT), 'Expected no hunt')
+        local told = gear.describeWay(player, gear.ways(player, rare)[1])
+        assert(string.find(told, 'that is only in the A.M.A.N. Trove, in about 1 chest in 75', 1, true), told)
+        told = gear.describeWay(player, gear.ways(player, ore)[1])
+        assert(string.find(told, 'takes Eschite Ore, and I know no way to get that', 1, true), told)
         for _, slot in ipairs(gear.slots) do
             for _, upgrade in ipairs(gear.upgradesFor(player, slot)) do
-                assert(upgrade.item ~= blocked, 'Expected it not to come up')
+                assert(upgrade.item ~= rare and upgrade.item ~= ore, 'Expected it not to come up')
+                for _, way in ipairs(upgrade.ways) do
+                    assert(way.kind ~= 'domain' and not way.hunt, 'Expected nothing that takes those monsters')
+                end
             end
         end
 
-        -- Nothing of this is for lower levels
+        -- With them, nothing of this is for lower levels
+        xi.test.world:setSetting('main.ESCHA_HUNT_RESPAWN', 600)
         player = xi.test.world:spawnPlayer({ job = xi.job.WAR, level = 75 })
-        assert(not gear.hunt(player), 'Expected no hunt at level 75')
+        assert(not gear.hunt(player, gear.eschiteOre), 'Expected no hunt at level 75')
+    end)
+
+    it('know a way to everything that each armor from an abjuration takes', function()
+        player = xi.test.world:spawnPlayer({ job = xi.job.WAR, level = 99 })
+        local crafting = xi.adventurers.crafting
+        local isKnown  = {}
+        local function know(itemId)
+            if isKnown[itemId] == nil then
+                isKnown[itemId] = false
+                for _, way in ipairs(gear.ways(player, itemId)) do
+                    if way.kind ~= 'craft' and way.kind ~= 'trove' and way.kind ~= 'abjuration' then
+                        isKnown[itemId] = true
+                        return true
+                    end
+                end
+
+                local recipe = crafting.recipeFor(itemId) or crafting.luckyRecipeFor(itemId)
+                local isMade = recipe ~= nil
+                for ingredient in pairs(recipe and recipe.needs or {}) do
+                    isMade = isMade and know(ingredient)
+                end
+
+                isKnown[itemId] = isMade
+            end
+
+            return isKnown[itemId]
+        end
+
+        local count = 0
+        for itemId, source in pairs(sources) do
+            local trade = source.abjurations and source.abjurations[1]
+            if trade and GetReadOnlyItem(itemId):getILvl() == 119 then
+                count = count + 1
+                assert(know(trade[1]) and know(trade[2]), string.format('Expected a way to all it takes for %s (%u)', gear.itemName(itemId), itemId))
+                assert(not gear.ways(player, itemId)[1].scarce, 'Expected nothing to be out of reach')
+            end
+        end
+
+        assert(count == 110, string.format('Expected 110 pieces, got %u', count))
     end)
 
     it('know how to get the rare materials', function()
@@ -188,7 +238,10 @@ describe('Adventurers and the strong monsters of Escha', function()
             [xi.item.INGOT_OF_BEFOULED_SILVER    ] = 'That takes Purple Abyssite.',
             [xi.item.HANDFUL_OF_DRAGON_SCALES    ] = 'Trade this to the ??? there: Honey Wine.',
             [2497                                ] = 'Tattered Hippogryph Wing, Cracked Wivre Horn, Mucid Ahriman Eyeball.',
-            [xi.item.ORMOLU_INGOT                ] = 'in about 1 chest in 75 of the A.M.A.N. Trove',
+            [xi.item.ORMOLU_INGOT                ] = 'Byakko, one of the strong monsters in Escha Ruaun, drops it about 1 time in 7.',
+            [xi.item.FREYAS_TEAR                 ] = 'Trade this to the ??? there: Romaeve Spring Water. Beat what comes first, 2 times, and it follows.',
+            [xi.item.CHUNK_OF_KUNWU_ORE          ] = 'the battle "Ouryu Cometh" in Riverne Site A01 (up to 18 people), almost every time. Trade a Cloud Evoker to get in. That one is a reward of "Brothers" in Bearclaw Pinnacle',
+            [xi.item.CHUNK_OF_DURIUM_ORE         ] = 'Monsters in Abyssea La Theine sometimes leave a gold chest behind',
         }) do
             local way  = gear.ways(player, itemId)[1]
             local told = way and gear.describeWay(player, way) or 'nothing'
@@ -264,6 +317,74 @@ describe('Adventurers and the strong monsters of Escha', function()
         expectAnswer('We are after the strong ones')
         local plan = AdventurerBody.mindOf(adventurerId).notes.plan
         assert(plan.hunt and plan.count == 1 and plan.points == 400, 'Expected it to go for the ore and the points')
+    end)
+
+    it('hunt for the rare material first, as many as it takes', function()
+        meet(xi.zone.NORG, -20, 0, -40)
+        team()
+        local armor, trade = findArmor(player, true)
+        chat(string.format('where can i get %s', gear.itemName(armor)))
+        expectAnswer(string.format('%s: ', gear.itemName(trade[9])))
+        expectAnswer('one of the strong monsters in Escha Ruaun')
+        expectAnswer('Want to hunt in Escha together?')
+        chat('yes')
+        expectAnswer('We are after the strong ones')
+        local plan = AdventurerBody.mindOf(adventurerId).notes.plan
+        assert(plan.hunt and plan.count >= 1 and plan.item ~= gear.eschiteOre, 'Expected it to go for the material')
+        assert(next(gear.hunted(plan.item)), 'Expected a monster that has it')
+    end)
+
+    it('go past the strong ones that do not have it', function()
+        meet(xi.zone.ESCHA_RUAUN, 80, -40, -215)
+        team()
+        for name in pairs(xi.eschaHunts.monsters) do
+            local mob = player:getZone():queryEntitiesByName(name)[1]
+            if not mob:isSpawned() or not mob:isAlive() then
+                mob:spawn()
+            end
+        end
+
+        -- Ark Angel HM is right there, Ark Angel MR has the cloth
+        chat('where can i get serica cloth')
+        expectAnswer('Ark Angel MR, one of the strong monsters')
+        expectAnswer('Want to farm it together?')
+        chat('yes')
+        expectAnswer('I see one')
+        expectWithin(120, 'Expected it to attack one of them', function()
+            player:setPos(adventurer():getXPos(), adventurer():getYPos(), adventurer():getZPos(), 0)
+            return adventurer():isEngaged()
+        end)
+
+        local target = adventurer():getTarget():getName()
+        assert(gear.hunted(xi.item.SQUARE_OF_SERICA_CLOTH)[target], string.format('Expected one that has it, got %s', target))
+    end)
+
+    it('are right about Olla Grande', function()
+        player = xi.test.world:spawnPlayer({ zone = xi.zone.THE_SHRINE_OF_RUAVITAU, job = xi.job.WAR, level = 99 })
+        player:addItem(xi.item.FLASK_OF_ROMAEVE_SPRING_WATER)
+        player.entities:moveTo('qm1')
+        player.actions:tradeNpc('qm1', { xi.item.FLASK_OF_ROMAEVE_SPRING_WATER })
+        for _, name in ipairs({ 'Olla_Pequena', 'Olla_Media' }) do
+            tickFor(2)
+            local mob = player:getZone():queryEntitiesByName(name)[1]
+            assert(mob:isSpawned(), string.format('Expected %s to come', name))
+            player:claimAndKillMob(mob)
+        end
+
+        tickFor(2)
+        assert(player:getZone():queryEntitiesByName('Olla_Grande')[1]:isSpawned(), 'Expected Olla Grande to come')
+    end)
+
+    it('are right about Ouryu and the Cloud Evoker', function()
+        player = xi.test.world:spawnPlayer({ zone = xi.zone.RIVERNE_SITE_A01, job = xi.job.WAR, level = 99 })
+        player:addItem(xi.item.CLOUD_EVOKER)
+        player.bcnm:enter('Unstable_Displacement', xi.battlefield.id.OURYU_COMETH, { xi.item.CLOUD_EVOKER })
+        local ouryu = GetMobByID(zones[xi.zone.RIVERNE_SITE_A01].mob.OURYU)
+        assert(player:getBattlefield() and ouryu:isSpawned(), 'Expected Ouryu in there')
+        player:claimAndKillMob(ouryu)
+        assert(tickFor(20, function()
+            return player:hasItem(xi.item.CHUNK_OF_KUNWU_ORE)
+        end) or player:hasItem(xi.item.CHUNK_OF_KUNWU_ORE), 'Expected Kunwu Ore from it')
     end)
 
     it('come along, lead to the strong ones, and find their own way out', function()

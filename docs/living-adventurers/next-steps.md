@@ -2,6 +2,9 @@
 
 Start here when you continue on another computer. Read [design.md](design.md) for the full idea.
 
+**Keep a record of what we make up.** Everything that the official game does not have is in
+[not-the-real-game.md](not-the-real-game.md). Add a row there with every new idea of our own, in the same commit.
+
 ## Where things stand
 
 - [x] Study LandSandBoat and similar projects
@@ -502,11 +505,23 @@ attack first. `ESCHA_HUNT_RESPAWN` in `settings/default/main.lua` changes the wa
 Ask an adventurer where to get one of these, and they say which parts you lack and offer to hunt with you. They do it for
 themselves too. While nobody watches they earn 10 points an hour, and get one piece for each abjuration they can pay for.
 
-Of the 110 pieces, **60 can be finished** without the A.M.A.N. Trove. The other 50 take one to three materials that only its
-chests have: Ormolu Ingot, Scarletite Ingot, Penelope's Cloth, Belladonna Sap, Serica Cloth, Staghorn Coral or Sealord Skin.
-On retail most of them also come from Legion, Voidwatch and Provenance, but not on this server. One chest has a given one about 1
-time in 75, and an orb costs 6 silver vouchers, of which Greyson sells 5 a month. So they say where it is when you ask, and
-never recommend those pieces. Zurim's own shop adds another 59 pieces of item level 119.
+**All 110 pieces can be finished.** 50 of them take one to four of seven rare materials that were only in the A.M.A.N. Trove, each
+in about 1 chest in 75. On retail most of them come from Legion, Voidwatch and Provenance, which this server does not have. So
+here the strong monsters drop them. **That is our own idea**, see [not-the-real-game.md](not-the-real-game.md).
+
+| Material | From | Chance, and with this fork's drop rates |
+|---|---|---|
+| Sealord Skin | Pakecet | 15%, 45% |
+| Staghorn Coral | Genbu | 15%, 45% |
+| Belladonna Sap | Seiryu | 15%, 45% |
+| Scarletite Ingot | Suzaku | 15%, 45% |
+| Ormolu Ingot | Byakko | 15%, 45% |
+| Serica Cloth | Ark Angel MR | 15%, 45% |
+| Penelope's Cloth | Ark Angel EV | 15%, 45% |
+| One of the seven | Kouryu | always |
+
+They hunt for the rarest thing you lack first, because the ore comes along, and lead you to the monster that has it. With
+`ESCHA_HUNT_RESPAWN = 0` they never recommend this armor. Zurim's own shop adds another 59 pieces of item level 119.
 
 They also know these materials now, and tell you how to get them, but do not go for them alone:
 
@@ -516,9 +531,12 @@ They also know these materials now, and tell you how to get them, but do not go 
 | Ethereal Squama, Muculent Ingot, Befouled Silver | Verthandi, Blobdingnag and Lord Ruthven, called with an abyssite |
 | Dragon Scales | Fafnir, called with Honey Wine |
 | Kukulkan's Skin | Kukulkan in Abyssea - Konschtat, called with three key items |
+| Freya's Tear | Olla Grande in the Shrine of Ru'Avitau. Trade Romaeve Spring Water and beat two others first |
+| Kunwu Ore | The battle "Ouryu Cometh". It takes a Cloud Evoker, from the battles in Bearclaw Pinnacle and Boneyard Gully |
+| Durium Ore | Gold chests in Abyssea - La Theine and Tahrongi |
 
 `tools/build_gear_sources.py` reads these from the scripts: everything that can be gathered (118 items), and the materials of
-monsters that have to be called (120). It leaves out equipment from called monsters, Abyssea's gathering points, digging and
+monsters that have to be called (128) or wait in a battlefield. It leaves out equipment from those monsters, Abyssea's gathering points, digging and
 Einherjar.
 
 ### The Sahagin Key

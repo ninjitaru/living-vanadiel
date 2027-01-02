@@ -50,6 +50,63 @@ describe('Strong monsters in Escha - Ru\'Aun', function()
         assert(not mob:isEngaged(), 'Expected it to wait')
     end)
 
+    -- What they have besides the ore is an idea of this fork, see docs/living-adventurers/not-the-real-game.md
+    it('drop the rare materials, each its own, and Kouryu one of all', function()
+        xi.test.world:setSetting('map.DROP_RATE_MULTIPLIER', 3)
+        xi.test.world:setSetting('map.DROP_RATE_MINIMUM', 10)
+        local kills     = 60
+        local materials =
+        {
+            ['Pakecet'     ] = xi.item.SEALORD_SKIN,
+            ['Genbu'       ] = xi.item.PIECE_OF_STAGHORN_CORAL,
+            ['Seiryu'      ] = xi.item.VIAL_OF_BELLADONNA_SAP,
+            ['Suzaku'      ] = xi.item.SCARLETITE_INGOT,
+            ['Byakko'      ] = xi.item.ORMOLU_INGOT,
+            ['Ark_Angel_MR'] = xi.item.SQUARE_OF_SERICA_CLOTH,
+            ['Ark_Angel_EV'] = xi.item.SQUARE_OF_PENELOPES_CLOTH,
+        }
+
+        player:setUnkillable(true)
+        local function beat(name)
+            local mob = player:getZone():queryEntitiesByName(name)[1]
+            player:delContainerItems(xi.inv.INVENTORY)
+            if not mob:isSpawned() then
+                mob:spawn()
+            end
+
+            player:claimAndKillMob(mob, { waitForDespawn = true })
+        end
+
+        for name, material in pairs(materials) do
+            local count = 0
+            for _ = 1, kills do
+                beat(name)
+                count = count + (player:hasItem(material) and 1 or 0)
+            end
+
+            -- 45 in 100
+            assert(count >= kills * 0.22 and count <= kills * 0.7, string.format('Expected it from %s now and then, got %u', name, count))
+        end
+
+        local seen = {}
+        for _ = 1, kills do
+            beat('Kouryu')
+            local count = 0
+            for _, material in pairs(materials) do
+                if player:hasItem(material) then
+                    count          = count + 1
+                    seen[material] = true
+                end
+            end
+
+            assert(count == 1 and player:hasItem(xi.adventurers.gear.eschiteOre), string.format('Expected the ore and one material, got %u', count))
+        end
+
+        for name, material in pairs(materials) do
+            assert(seen[material], string.format('Expected what %s has from Kouryu as well', name))
+        end
+    end)
+
     it('give everyone in the party their points, and come back', function()
         local friend = xi.test.world:spawnPlayer({ zone = xi.zone.ESCHA_RUAUN, job = xi.job.WHM, level = 99 })
         player.actions:inviteToParty(friend)

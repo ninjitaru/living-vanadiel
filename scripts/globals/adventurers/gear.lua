@@ -342,9 +342,21 @@ local function addShops(ways, source)
     end
 end
 
+-- The strong monsters of escha_hunts.lua are an idea of this fork. Without them there is no ore and there are no Domain Points.
+local function isHuntOn()
+    return xi.settings.main.ESCHA_HUNT_RESPAWN > 0
+end
+
+-- Where a curse is lifted. scarce: what nobody can get for it.
+local function addAbjurations(ways, source)
+    for _, trade in ipairs(source.abjurations or {}) do
+        table.insert(ways, { kind = 'abjuration', trades = { trade[1], trade[2] }, counts = {}, zone = trade[3], npc = trade[4], x = trade[5], y = trade[6], z = trade[7], scarce = trade[8] or (not isHuntOn() and trade[9]) or nil })
+    end
+end
+
 -- What those who beat the strong monsters of escha_hunts.lua can get
 local function addHighest(ways, source, isMaterial)
-    for _, shop in ipairs(source.domain or {}) do
+    for _, shop in ipairs(isHuntOn() and source.domain or {}) do
         table.insert(ways, { kind = 'domain', points = shop[1], zone = shop[2], npc = shop[3], x = shop[4], y = shop[5], z = shop[6] })
     end
 
@@ -366,7 +378,7 @@ local function addErrands(ways, source, level)
     for _, monster in ipairs(source.called or {}) do
         -- A whole party goes after these
         if monster[3] <= level + 15 then
-            table.insert(ways, { kind = 'call', zone = monster[1], monster = monster[2], chance = monster[4], trades = monster[5], passes = monster[6] })
+            table.insert(ways, { kind = 'call', zone = monster[1], monster = monster[2], chance = monster[4], trades = monster[5], passes = monster[6], after = monster[7] })
         end
     end
 end
@@ -398,7 +410,7 @@ gear.ways = function(someone, itemId)
         local isHunt    = drop[8] == true
         local highest   = level + (notorious and 2 or 4)
         if isHunt then
-            highest = level >= 99 and math.huge or 0
+            highest = level >= 99 and isHuntOn() and math.huge or 0
         end
 
         if
@@ -438,10 +450,7 @@ gear.ways = function(someone, itemId)
         table.insert(ways, { kind = 'casket', zone = casket[1], chance = casket[2] })
     end
 
-    for _, trade in ipairs(source.abjurations or {}) do
-        table.insert(ways, { kind = 'abjuration', trades = { trade[1], trade[2] }, counts = {}, zone = trade[3], npc = trade[4], x = trade[5], y = trade[6], z = trade[7], scarce = trade[8] })
-    end
-
+    addAbjurations(ways, source)
     addErrands(ways, source, level)
     if level >= 99 then
         addHighest(ways, source, not infoOf(itemId))
@@ -491,7 +500,13 @@ local function describeBattle(way, zone)
     local limit = way.limit > 0 and string.format('level limit %u, ', way.limit) or ''
     local text  = string.format('It is a reward of the battle "%s" in %s (%sup to %u people), %s.', way.title, zone, limit, way.players, oddsOf(way.chance))
     if way.entry > 0 then
-        return string.format('%s Trade %s to get in. Shami in Port Jeuno has those for beastmen\'s seals.', text, gear.oneOf(way.entry))
+        local before = sources[way.entry] and sources[way.entry].battles
+        local where  = 'Shami in Port Jeuno has those for beastmen\'s seals.'
+        if before then
+            where = string.format('That one is a reward of "%s" in %s, %s.', before[1][2], travel.zoneName(before[1][1]), oddsOf(before[1][7]))
+        end
+
+        return string.format('%s Trade %s to get in. %s', text, gear.oneOf(way.entry), where)
     elseif way.pass > 0 then
         return string.format('%s You need a special pass to get in.', text)
     end
@@ -508,7 +523,8 @@ local function describeCall(way, zone)
             table.insert(names, gear.itemName(itemId))
         end
 
-        return string.format('%s Trade this to the ??? there: %s.', text, table.concat(names, ', '))
+        text = string.format('%s Trade this to the ??? there: %s.', text, table.concat(names, ', '))
+        return way.after and string.format('%s Beat what comes first, %u times, and it follows.', text, way.after) or text
     elseif string.find(way.passes[1], 'Abyssite', 1, true) then
         return string.format('%s That takes %s. Buy a Clear Abyssite from Assai Nybaem in Ru\'Lude Gardens, rest where it points, and beat what comes. With luck it changes into a better one.', text, way.passes[1])
     end
@@ -542,6 +558,10 @@ local describe =
 
         local trove = sources[way.scarce] and sources[way.scarce].trove
         local where = trove and string.format('that is only in the A.M.A.N. Trove, in about 1 chest in %u. I would not wait for it', 100 / trove) or 'I know no way to get that'
+        if way.scarce == way.trades[1] then
+            return string.format('%s The first one is the trouble: %s.', text, where)
+        end
+
         return string.format('%s The second one takes %s, and %s.', text, gear.itemName(way.scarce), where)
     end,
 
@@ -566,7 +586,9 @@ local describe =
     end,
 
     ['drop'] = function(someone, way, zone)
-        if way.hunt then
+        if way.hunt and way.chance < 60 then
+            return string.format('%s, one of the strong monsters in %s, drops it %s. Kouryu there can have it too. Bring a full party.', pretty(way.monster), zone, oddsOf(way.chance))
+        elseif way.hunt then
             return string.format('The strong monsters in %s drop it. %s does it %s. Bring a full party.', zone, pretty(way.monster), oddsOf(way.chance))
         end
 
@@ -587,6 +609,10 @@ local describe =
     end,
 
     ['casket'] = function(someone, way, zone)
+        if string.find(zone, '^Abyssea') then
+            return string.format('Monsters in %s sometimes leave a gold chest behind, and each thing in there is it %s.', zone, oddsOf(way.chance))
+        end
+
         return string.format('Monsters in %s sometimes leave a casket behind, and it can be in there, %s.', zone, oddsOf(way.chance))
     end,
 }
@@ -1034,13 +1060,25 @@ gear.fromAbjuration = function(abjuration, cursed)
     end
 end
 
--- The monster that always drops the ore for the best armor, for someone who is up to it
-gear.hunt = function(someone)
-    for _, way in ipairs(gear.ways(someone, gear.eschiteOre)) do
+-- The strong monster of Escha that drops this most often, for someone who is up to it
+gear.hunt = function(someone, itemId)
+    for _, way in ipairs(gear.ways(someone, itemId)) do
         if way.hunt then
             return way
         end
     end
+end
+
+-- The names of all strong monsters of Escha that drop this
+gear.hunted = function(itemId)
+    local names = {}
+    for _, drop in ipairs(sources[itemId] and sources[itemId].drops or {}) do
+        if drop[8] then
+            names[drop[3]] = true
+        end
+    end
+
+    return names
 end
 
 -- The best armor from an abjuration that this one could wear and pay for, and what the abjuration costs, or nil

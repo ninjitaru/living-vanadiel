@@ -89,6 +89,12 @@ FAVOURS = [
     },
 ]
 
+# Monsters whose call reads differently in the scripts: what to trade, and how many have to fall before this one comes
+CHAINS = [
+    {"zone": "the_shrine_of_ruavitau", "npc": "qm1", "items": ["FLASK_OF_ROMAEVE_SPRING_WATER"], "monster": "Olla_Grande", "after": 2},
+    {"zone": "the_shrine_of_ruavitau", "npc": "qm2", "items": ["SEAL_OF_GENBU", "SEAL_OF_SEIRYU", "SEAL_OF_BYAKKO", "SEAL_OF_SUZAKU"], "monster": "Kirin", "after": 0},
+]
+
 
 class Sources:
     def __init__(self):
@@ -107,6 +113,11 @@ class Sources:
         hunts = re.findall(r"^    \['(\w+)'\s*\] = \{ points", read("scripts/globals/escha_hunts.lua"), re.M)
         self.hunts = {("escha_ruaun", name) for name in hunts}
         self.wanted.update(self.items[name] for favour in FAVOURS for name in favour["items"])
+        self.wanted.update(self.items[item] for chain in CHAINS for item in chain["items"])
+        for path in (ROOT / "scripts/battlefields").glob("*/*.lua"):
+            entry = re.search(r"requiredItems\s*=\s*\{\s*xi\.item\.(\w+)", path.read_text(encoding="utf-8", errors="replace"))
+            if entry:
+                self.wanted.add(self.items[entry.group(1)])
         self.wanted.update(quest_item for quest_item in self.quest_items() if quest_item != 65535)
         self.names = {}
         for row in rows("sql/item_basic.sql", "item_basic"):
@@ -165,6 +176,25 @@ class Sources:
                 total = sum(choices.values()) or 1
                 for item, weight in choices.items():
                     yield item, chance * weight / total
+
+    def mobs_of(self, zone):
+        """The mob data of a zone, and the first spawn for each name on a running server."""
+        data = yaml.load(read(f"data/zones/{zone}/mobs.yaml"), Loader=yaml.CSafeLoader) or {}
+        by_name = {}
+        for spawn in (data.get("spawns") or {}).values():
+            by_name.setdefault(spawn.get("script") or spawn.get("template"), spawn)
+        return data, by_name
+
+    def materials_of(self, data, spawn):
+        """What a monster drops that is no equipment: { item id: chance in percent }, and the name it shows."""
+        name = spawn.get("template") or spawn["script"]
+        template = (data.get("templates") or {}).get(name) or {}
+        chances = defaultdict(float)
+        for item, chance in self.drops_of(template):
+            item_id = self.names.get(str(item))
+            if item_id and item_id not in self.gear and chance > 0:
+                chances[item_id] += chance
+        return {item_id: min(chance, 100) for item_id, chance in chances.items()}, template.get("display_name") or name
 
     def read_drops(self):
         for path in sorted((ROOT / "data/zones").glob("*/mobs.yaml")):
@@ -292,52 +322,47 @@ class Sources:
                 # What the trade before it checks for, when the call itself does not say
                 traded = re.compile(rf"{TRADE.split('(?:then')[0]}(?:then|and)\s*(?:npcUtil\.)?{call}", re.S)
                 for wants, mob, _ in traded.findall(body):
-                    calls.append((ids.get(mob), npc.stem, re.findall(r"xi\.item\.(\w+)", wants), []))
+                    calls.append((ids.get(mob), npc.stem, re.findall(r"xi\.item\.(\w+)", wants), [], 0))
 
                 for mob, wants in re.findall(call, body):
                     items = re.findall(r"xi\.item\.(\w+)", wants)
                     passes = re.findall(r"xi\.keyItem\.(\w+)", wants)
                     if items or passes:
-                        calls.append((ids.get(mob), npc.stem, items, passes))
+                        calls.append((ids.get(mob), npc.stem, items, passes, 0))
 
+            calls += [(chain["monster"], chain["npc"], chain["items"], [], chain["after"]) for chain in CHAINS if chain["zone"] == zone]
             abyssites = re.findall(r"\[xi\.keyItem\.(\w+_ABYSSITE)\] =\s*\{(.*?)\}", text, re.S)
             if calls or abyssites:
                 self.read_loot_of_called(zone, calls, abyssites)
 
     def read_loot_of_called(self, zone, calls, abyssites):
-        data = yaml.load(read(f"data/zones/{zone}/mobs.yaml"), Loader=yaml.CSafeLoader) or {}
+        data, by_name = self.mobs_of(zone)
         spawns = data.get("spawns") or {}
-        by_name = {}
-        for spawn in spawns.values():
-            by_name.setdefault(spawn.get("script") or spawn.get("template"), spawn)
-
-        found = [(by_name.get(name), npc, items, passes) for name, npc, items, passes in calls]
+        found = [(by_name.get(name), npc, items, passes, after) for name, npc, items, passes, after in calls]
         for abyssite, body in abyssites:
             for mob in re.findall(r"^\s*(\d+)", body, re.M):
-                found.append((spawns.get(int(mob)), None, [], [abyssite]))
+                found.append((spawns.get(int(mob)), None, [], [abyssite], 0))
 
-        for spawn, npc, items, passes in found:
+        for spawn, npc, items, passes, after in found:
             # Nobody can talk to an NPC that stands nowhere
             if not spawn or not spawn.get("level") or (npc and not self.npc_position(zone, npc)):
                 continue
 
-            name = spawn.get("template") or spawn["script"]
-            template = (data.get("templates") or {}).get(name) or {}
-            chances = defaultdict(float)
-            for item, chance in self.drops_of(template):
-                chances[self.names.get(str(item))] += chance
-
+            chances, shown = self.materials_of(data, spawn)
             needs = tuple(self.items[item] for item in items)
             keys = tuple(key.replace("_", " ").title() for key in passes)
             for item_id, chance in chances.items():
-                if item_id and item_id not in self.gear and chance > 0:
-                    shown = template.get("display_name") or name
-                    entry = (-min(chance, 100), self.zones[zone], shown, spawn["level"][-1], needs, keys)
-                    self.found[item_id]["called"].append(entry)
+                entry = (-chance, self.zones[zone], shown, spawn["level"][-1], needs, keys, after)
+                self.found[item_id]["called"].append(entry)
 
-    def missing_for(self, *without):
-        """A function that tells what nobody can get for a crafted thing, or None. without: ways that do not count."""
-        known = {item for item, ways in self.found.items() if {way for way in ways if ways[way]} - {"craft", "abjurations", *without}}
+    def missing_for(self, with_hunts):
+        """A function that tells what nobody can get for a crafted thing without the trove, or None. with_hunts: the ones in Escha count."""
+        known = set()
+        for item, ways in self.found.items():
+            usual = {way for way in ways if ways[way]} - {"craft", "abjurations", "trove"}
+            if usual - {"drops"} or any(with_hunts or not drop[-1] for drop in ways["drops"]):
+                known.add(item)
+
         known |= {int(row[11]) for row in self.recipes}
         makes = []
         for row in self.recipes:
@@ -455,23 +480,31 @@ class Sources:
             text = path.read_text(encoding="utf-8", errors="replace")
             zone = re.search(r"zoneId\s*=\s*xi\.zone\.(\w+)", text)
             loot = re.search(r"^content\.loot\s*=\s*\{(.*?)^\}", text, re.S | re.M)
-            if not zone or not loot:
+            fighters = [name for names in re.findall(r"^\s+mobs\s*=\s*\{([^}]*)\}", text, re.M) for name in re.findall(r"'([^']+)'", names)]
+            if not zone or not (loot or fighters):
                 continue
 
-            title = re.search(r"^-- (?!-)(.+?)\s*$", text, re.M).group(1)
+            title = re.search(r"^-- (?!-|Area:)(?:Name: )?(.+?)\s*$", text, re.M).group(1)
             level = re.search(r"levelCap\s*=\s*(\d+)", text)
             party = re.search(r"maxPlayers\s*=\s*(\d+)", text)
             entry = re.search(r"requiredItems\s*=\s*\{\s*xi\.item\.(\w+)", text)
             pass_needed = re.search(r"requiredKeyItems\s*=\s*\{\s*xi\.keyItem\.(\w+)", text)
             chances = defaultdict(float)
-            for pool in re.findall(r"^    \{(.*?)^    \}", loot.group(1), re.S | re.M):
+            for pool in re.findall(r"^    \{(.*?)^    \}", loot.group(1) if loot else "", re.S | re.M):
                 entries = [(item, int(weight)) for item, weight in re.findall(r"itemId\s*=\s*xi\.item\.(\w+),\s*weight\s*=\s*(\d+)", pool)]
                 total = sum(weight for _, weight in entries) or 1
                 for item, weight in entries:
                     chances[item] = max(chances[item], weight / total * 100)
 
-            for item, chance in chances.items():
-                item_id = self.items.get(item)
+            by_id = {self.items.get(item): chance for item, chance in chances.items()}
+            # Some have no crate at the end, and the monsters drop things themselves
+            if fighters:
+                data, by_name = self.mobs_of(zone.group(1).lower())
+                for spawn in [by_name[name] for name in dict.fromkeys(fighters) if name in by_name]:
+                    for item_id, chance in self.materials_of(data, spawn)[0].items():
+                        by_id[item_id] = max(by_id.get(item_id, 0), chance)
+
+            for item_id, chance in by_id.items():
                 if item_id in self.wanted and chance > 0:
                     self.found[item_id]["battles"].append(
                         (
@@ -515,6 +548,21 @@ class Sources:
                 item_id = self.items.get(item)
                 if item_id in self.wanted and int(weight):
                     self.found[item_id]["caskets"].append((-int(weight) / total * 100, self.zones[zone.lower()]))
+
+    def read_pyxides(self):
+        """Gold chests of Abyssea, only for what there is no other way to get. The chance is for one thing in the smallest ones."""
+        text = read("scripts/globals/abyssea/sturdypyxis/item.lua")
+        tables = text.split("local itemTierDeductions")
+        fewer = {zone: int(first) for zone, first in re.findall(r"\[xi\.zone\.(\w+)\s*\] = \{\s*(\d+)", tables[1])}
+        known = {item for item, ways in self.found.items() if any(ways.values())}
+        for zone, body in re.findall(r"^    \[xi\.zone\.(\w+)\s*\] =\n    \{(.*?)^    \},", tables[0], re.S | re.M):
+            # One of the ores that are in all of them is before these
+            items = [None, *re.findall(r"xi\.item\.(\w+)", body)]
+            items = items[: len(items) - fewer[zone]]
+            for item in set(items):
+                item_id = self.items.get(item)
+                if item_id in self.wanted and item_id not in known and item_id not in self.gear:
+                    self.found[item_id]["caskets"].append((-items.count(item) / len(items) * 100, self.zones[zone.lower()]))
 
     def read_recipes(self):
         for row in self.recipes:
@@ -568,15 +616,16 @@ class Sources:
             "-- craft: { craft, skill }",
             "-- sparks: like a shop, with the price in Sparks of Eminence",
             "-- domain: like a shop, with the price in Domain Points",
-            "-- abjuration: { abjuration, cursed piece, zone, npc, x, y, z, something for the cursed piece that is only in the trove or nowhere }",
+            "-- abjuration: { abjuration, cursed piece, zone, npc, x, y, z, the abjuration or something for the cursed piece if that is only in the trove or nowhere or false, the same when the strong monsters of Escha stay away }",
             "-- fishing: { zone, fishing skill }",
             "-- gathering: { zone, how, tool, chance in percent }",
-            "-- called: { zone, monster, level, chance in percent, { items to trade }, { key items } }",
+            "-- called: { zone, monster, level, chance in percent, { items to trade }, { key items }, how many come before it }",
             "-- trove: the chance in percent to be in one chest of the A.M.A.N. Trove",
             "return",
             "{",
         ]
-        missing_for = self.missing_for("trove")
+        never = self.missing_for(True)
+        unhunted = self.missing_for(False)
         for item_id in sorted(self.found):
             ways = self.found[item_id]
             parts = []
@@ -585,7 +634,9 @@ class Sources:
             chosen = sorted(set(ways["drops"]))
             # One that beginners can fight as well
             easy = [drop for drop in chosen if not drop[0] and drop[1] <= -5]
-            chosen = chosen[:MAX_DROPS] + sorted(easy, key=lambda drop: (drop[6], drop[1]))[:1]
+            # All the strong ones of Escha, so they know which of them to go after
+            hunted = [drop for drop in chosen if drop[-1]]
+            chosen = hunted[:1] + [drop for drop in chosen if not drop[-1]][:MAX_DROPS] + sorted(easy, key=lambda drop: (drop[6], drop[1]))[:1] + hunted
             for notorious, chance, zone, shown, name, low, high, is_hunt in dict.fromkeys(chosen):
                 tail = ", true" if is_hunt else ""
                 drops.append(
@@ -647,8 +698,8 @@ class Sources:
             for way in ("domain", "abjurations"):
                 places = []
                 for *first, zone, npc, position in ways[way]:
-                    missing = missing_for(first[1]) if way == "abjurations" else None
-                    tail = f", {missing}" if missing else ""
+                    missing = [find(first[0]) or find(first[1]) for find in (never, unhunted)] if way == "abjurations" else []
+                    tail = f", {missing[0] or 'false'}, {missing[1]}" if any(missing) else ""
                     place = ", ".join(number(value) for value in position[:3])
                     places.append(f"{{ {', '.join(str(value) for value in first)}, {zone}, {lua_string(npc)}, {place}{tail} }}")
                 if places:
@@ -663,9 +714,9 @@ class Sources:
                 parts.append(f"gathering = {{ {', '.join(gathering)} }}")
 
             called = []
-            for chance, zone, shown, level, needs, keys in sorted(set(ways["called"]))[:MAX_CALLED]:
+            for chance, zone, shown, level, needs, keys, after in sorted(set(ways["called"]))[:MAX_CALLED]:
                 lists = [f"{{ {', '.join(values)} }}" if values else "{}" for values in (list(map(str, needs)), list(map(lua_string, keys)))]
-                called.append(f"{{ {zone}, {lua_string(shown)}, {level}, {number(-chance)}, {lists[0]}, {lists[1]} }}")
+                called.append(f"{{ {zone}, {lua_string(shown)}, {level}, {number(-chance)}, {lists[0]}, {lists[1]}{f', {after}' if after else ''} }}")
             if called:
                 parts.append(f"called = {{ {', '.join(called)} }}")
 
@@ -706,6 +757,7 @@ def main():
     sources.read_gathering()
     sources.read_called()
     sources.read_trove()
+    sources.read_pyxides()
     sources.read_recipes()
     sources.write()
     sources.write_recipes()

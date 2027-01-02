@@ -1202,11 +1202,16 @@ local function hasPlanned(someone, plan, count)
     return count >= plan.count and (not plan.points or someone:getCurrency('domain_points') >= plan.points)
 end
 
--- The monster they agreed on, or the closest of the strong ones in Escha, because each of them will do
-local function findPlanned(adventurer, plan)
+-- The monster they agreed on, or the closest of the strong ones in Escha that will do. All of them give points.
+local function findPlanned(adventurer, plan, count)
     local best
     local bestAway = math.huge
-    for name in pairs(plan.hunt and xi.eschaHunts.monsters or { [plan.name] = true }) do
+    local names    = { [plan.name] = true }
+    if plan.hunt then
+        names = count < plan.count and gear.hunted(plan.item) or xi.eschaHunts.monsters
+    end
+
+    for name in pairs(names) do
         local prey = AdventurerBody.findPrey(adventurer:getID(), settings.searchRange, xi.mobDifficulty.TOO_WEAK, xi.mobDifficulty.INCREDIBLY_TOUGH, 0, 0, name)
         local away = prey and adventurer:checkDistance(prey) or math.huge
         if away < bestAway then
@@ -1225,7 +1230,8 @@ local function leadToPrey(adventurer, mind, companion)
         return false
     end
 
-    local isMet = hasPlanned(plan.mine and adventurer or companion, plan, plan.mine and gear.spare(adventurer, plan.item) or companion:getItemCount(plan.item))
+    local count = plan.mine and gear.spare(adventurer, plan.item) or companion:getItemCount(plan.item)
+    local isMet = hasPlanned(plan.mine and adventurer or companion, plan, count)
     if isMet and plan.mine then
         mind.notes.plan = nil
         helping.thank(adventurer, mind, companion, plan)
@@ -1243,7 +1249,7 @@ local function leadToPrey(adventurer, mind, companion)
     end
 
     local id   = adventurer:getID()
-    local prey = findPlanned(adventurer, plan)
+    local prey = findPlanned(adventurer, plan, count)
     if not prey then
         if mind.now >= (mind.nextPreyNews or 0) then
             mind.nextPreyNews = mind.now + 300

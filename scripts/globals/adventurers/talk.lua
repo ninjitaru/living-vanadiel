@@ -217,12 +217,15 @@ end
 
 -- Offers to go after the strong ones in Escha, for so much of the item and so many Domain Points
 local function offerHunt(mind, player, itemId, count, points, tell)
-    local way = gear.hunt(player)
+    local way = gear.hunt(player, itemId)
     if way then
         talk.speak(mind, 'Want to hunt in Escha together? Say "yes".', tell)
         offer(mind, player, { kind = 'farm', item = itemId, count = count, points = points, way = way })
     end
 end
+
+-- What has to be tried for, and is not simply bought or hunted
+local isErrand = { gather = true, call = true, battle = true, casket = true }
 
 -- Where to get the ingredients that no shop or ordinary monster has, also those of ingredients that are made first
 local function tellErrands(mind, player, recipe, tell, told)
@@ -233,7 +236,7 @@ local function tellErrands(mind, player, recipe, tell, told)
         if way and not told[itemId] then
             told[itemId] = true
             local inner  = way.kind == 'craft' and (crafting.recipeFor(itemId) or crafting.luckyRecipeFor(itemId))
-            if way.kind == 'gather' or way.kind == 'call' then
+            if isErrand[way.kind] or (way.hunt and itemId ~= gear.eschiteOre) then
                 talk.speak(mind, string.format('%s: %s', gear.itemName(itemId), gear.describeWay(player, way)), tell)
             elseif inner then
                 tellErrands(mind, player, inner, tell, told)
@@ -242,13 +245,46 @@ local function tellErrands(mind, player, recipe, tell, told)
     end
 end
 
+-- What the strong ones in Escha have for a recipe, and how many are still needed: { [item] = count }
+local function huntedFor(player, recipe, times, needed)
+    for _, entry in ipairs(crafting.lacking(player, recipe, times)) do
+        local itemId = entry[1]
+        local way    = gear.ways(player, itemId)[1]
+        local inner  = way and way.kind == 'craft' and (crafting.recipeFor(itemId) or crafting.luckyRecipeFor(itemId))
+        if way and way.hunt then
+            needed[itemId] = (needed[itemId] or 0) + entry[2]
+        elseif inner and not needed[inner] then
+            -- Some things can be made from each other
+            needed[inner] = 0
+            huntedFor(player, inner, math.ceil(entry[2] / inner.amount), needed)
+            needed[inner] = nil
+        end
+    end
+
+    return needed
+end
+
+-- The rarest of them first, because the ore comes along with it
+local function firstHunted(player, recipe)
+    local needed = huntedFor(player, recipe, 1, {})
+    local first
+    for itemId in pairs(needed) do
+        local isRarer = itemId ~= gear.eschiteOre and (first == gear.eschiteOre or itemId < (first or math.huge))
+        if not first or isRarer then
+            first = itemId
+        end
+    end
+
+    return first, first and player:getItemCount(first) + needed[first]
+end
+
 -- The two things an abjuration takes, what is still needed for them, and an offer to get that
 local function adviseAbjuration(mind, player, way, tell)
-    local ore      = gear.eschiteOre
     local seal     = way.trades[1]
     local cursed   = way.trades[2]
     local recipe   = crafting.recipeFor(cursed) or crafting.luckyRecipeFor(cursed)
-    local lacksOre = false
+    local prey
+    local count
     local points   = not player:hasItem(seal) and gear.priceOf(player, seal) or 0
     local sealWay  = gear.ways(player, seal)[1]
     if not player:hasItem(seal) and sealWay then
@@ -256,16 +292,16 @@ local function adviseAbjuration(mind, player, way, tell)
     end
 
     if not player:hasItem(cursed) and recipe then
-        lacksOre   = recipe.needs[ore] ~= nil and not player:hasItem(ore)
-        local luck = recipe.item ~= cursed and ' It has to come out better than usual, so that takes some luck.' or ''
+        prey, count = firstHunted(player, recipe)
+        local luck  = recipe.item ~= cursed and ' It has to come out better than usual, so that takes some luck.' or ''
         talk.speak(mind, string.format('%s: made with %s %u. You still need %s.%s', gear.itemName(cursed), crafting.names[recipe.craft], recipe.skill, crafting.listItems(crafting.lacking(player, recipe, 1)), luck), tell)
         tellErrands(mind, player, recipe, tell)
     end
 
     if way.scarce then
         return
-    elseif lacksOre or points > player:getCurrency('domain_points') then
-        offerHunt(mind, player, ore, lacksOre and 1 or 0, points, tell)
+    elseif prey or points > player:getCurrency('domain_points') then
+        offerHunt(mind, player, prey or gear.eschiteOre, count or 0, points, tell)
     elseif not player:hasItem(cursed) and recipe then
         talk.speak(mind, 'Want me to see about making that one? Say "yes".', tell)
         offer(mind, player, { kind = 'make', recipe = recipe })

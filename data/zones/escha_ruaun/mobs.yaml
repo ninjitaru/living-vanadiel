@@ -115,6 +115,9 @@ templates:
       drops:
         - chance: common
           item:   chunk_of_eschite_ore
+        # Not in the real game, see docs/living-adventurers/not-the-real-game.md
+        - chance: common
+          item:   square_of_penelopes_cloth
 
   Ark_Angel_GK:
     id:         236
@@ -263,6 +266,9 @@ templates:
       drops:
         - chance: common
           item:   chunk_of_eschite_ore
+        # Not in the real game, see docs/living-adventurers/not-the-real-game.md
+        - chance: common
+          item:   square_of_serica_cloth
 
   Ark_Angel_TT:
     id:      242
@@ -547,6 +553,9 @@ templates:
       drops:
         - chance: uncommon
           item:   chunk_of_eschite_ore
+        # Not in the real game, see docs/living-adventurers/not-the-real-game.md
+        - chance: common
+          item:   ormolu_ingot
 
   Duke_Vepar:
     id:         6987
@@ -978,6 +987,9 @@ templates:
       drops:
         - chance: uncommon
           item:   chunk_of_eschite_ore
+        # Not in the real game, see docs/living-adventurers/not-the-real-game.md
+        - chance: common
+          item:   piece_of_staghorn_coral
 
   Hanbi:
     id:         5676
@@ -1596,6 +1608,16 @@ templates:
       drops:
         - chance: always
           item:   chunk_of_eschite_ore
+        # Not in the real game, see docs/living-adventurers/not-the-real-game.md
+        - chance: always
+          one_of:
+            - sealord_skin
+            - piece_of_staghorn_coral
+            - vial_of_belladonna_sap
+            - scarletite_ingot
+            - ormolu_ingot
+            - square_of_serica_cloth
+            - square_of_penelopes_cloth
 
   Ma:
     id:         5668
@@ -1877,6 +1899,9 @@ templates:
       drops:
         - chance: common
           item:   chunk_of_eschite_ore
+        # Not in the real game, see docs/living-adventurers/not-the-real-game.md
+        - chance: common
+          item:   sealord_skin
 
   Pakecets_Pugil:
     id:         5689
@@ -2065,6 +2090,9 @@ templates:
       drops:
         - chance: uncommon
           item:   chunk_of_eschite_ore
+        # Not in the real game, see docs/living-adventurers/not-the-real-game.md
+        - chance: common
+          item:   vial_of_belladonna_sap
 
   Suzaku_ER:
     id:           5692
@@ -2099,6 +2127,9 @@ templates:
       drops:
         - chance: uncommon
           item:   chunk_of_eschite_ore
+        # Not in the real game, see docs/living-adventurers/not-the-real-game.md
+        - chance: common
+          item:   scarletite_ingot
 
   Tenodera:
     id:         6986
