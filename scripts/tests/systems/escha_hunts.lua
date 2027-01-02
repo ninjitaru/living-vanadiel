@@ -14,6 +14,14 @@ describe('Strong monsters in Escha - Ru\'Aun', function()
 
     before_each(function()
         player = xi.test.world:spawnPlayer({ zone = xi.zone.ESCHA_RUAUN, job = xi.job.WAR, level = 99 })
+
+        -- Another test may have beaten some of them
+        for name, _ in pairs(hunts.monsters) do
+            local mob = player:getZone():queryEntitiesByName(name)[1]
+            if not mob:isSpawned() or not mob:isAlive() then
+                mob:spawn()
+            end
+        end
     end)
 
     it('wait at their marks, one of each', function()
@@ -53,7 +61,7 @@ describe('Strong monsters in Escha - Ru\'Aun', function()
         xi.test.world:tick()
         assert(player:getCurrency('domain_points') == 150, string.format('Expected 150 points, got %u', player:getCurrency('domain_points')))
         assert(friend:getCurrency('domain_points') == 150, string.format('Expected 150 points for the friend, got %u', friend:getCurrency('domain_points')))
-local wait = mob:getRespawnTime()
+        local wait = mob:getRespawnTime()
         assert(wait > 500 and wait <= xi.settings.main.ESCHA_HUNT_RESPAWN, string.format('Expected it to come back, got %u', wait))
     end)
 end)

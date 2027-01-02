@@ -457,7 +457,7 @@ a paladin and a white mage in every party:
 | Domain Points (Zurim in Norg) and abjurations | See part 10 |
 | Deeds | Nothing for now. The server has the shop but no way to earn these, so nobody recommends it |
 
-Of 3,280 pieces with item level 119, 440 have a known source. It was 57 before part 9 and 323 before part 10.
+Of 3,280 pieces with item level 119, 442 have a known source. It was 57 before part 9 and 323 before part 10.
 
 ### Try it in the game
 
@@ -502,9 +502,24 @@ attack first. `ESCHA_HUNT_RESPAWN` in `settings/default/main.lua` changes the wa
 Ask an adventurer where to get one of these, and they say which parts you lack and offer to hunt with you. They do it for
 themselves too. While nobody watches they earn 10 points an hour, and get one piece for each abjuration they can pay for.
 
-Of the 110 pieces, **58 can be finished**. The other 52 need a material that the adventurers know no source for, such as
-Ormolu Ingot and Scarletite Ingot. They say so when you ask, and never recommend those. A few of these materials do drop, but
-only from monsters that a player has to call. Zurim's own shop adds another 59 pieces of item level 119.
+Of the 110 pieces, **60 can be finished** without the A.M.A.N. Trove. The other 50 take one to three materials that only its
+chests have: Ormolu Ingot, Scarletite Ingot, Penelope's Cloth, Belladonna Sap, Serica Cloth, Staghorn Coral or Sealord Skin.
+On retail most of them also come from Legion, Voidwatch and Provenance, but not on this server. One chest has a given one about 1
+time in 75, and an orb costs 6 silver vouchers, of which Greyson sells 5 a month. So they say where it is when you ask, and
+never recommend those pieces. Zurim's own shop adds another 59 pieces of item level 119.
+
+They also know these materials now, and tell you how to get them, but do not go for them alone:
+
+| Material | Where |
+|---|---|
+| Imperial Tea Leaves | Harvesting in Bhaflau Thickets and Wajaom Woodlands |
+| Ethereal Squama, Muculent Ingot, Befouled Silver | Verthandi, Blobdingnag and Lord Ruthven, called with an abyssite |
+| Dragon Scales | Fafnir, called with Honey Wine |
+| Kukulkan's Skin | Kukulkan in Abyssea - Konschtat, called with three key items |
+
+`tools/build_gear_sources.py` reads these from the scripts: everything that can be gathered (118 items), and the materials of
+monsters that have to be called (120). It leaves out equipment from called monsters, Abyssea's gathering points, digging and
+Einherjar.
 
 ### The Sahagin Key
 

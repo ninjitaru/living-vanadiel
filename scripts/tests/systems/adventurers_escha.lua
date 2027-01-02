@@ -167,7 +167,7 @@ describe('Adventurers and the strong monsters of Escha', function()
         player = xi.test.world:spawnPlayer({ job = xi.job.WAR, level = 99 })
         local blocked = findArmor(player, true)
         local way     = gear.ways(player, blocked)[1]
-        assert(string.find(gear.describeWay(player, way), 'no idea where to get that', 1, true), gear.describeWay(player, way))
+        assert(string.find(gear.describeWay(player, way), 'that is only in the A.M.A.N. Trove, in about 1 chest in 75', 1, true), gear.describeWay(player, way))
         for _, slot in ipairs(gear.slots) do
             for _, upgrade in ipairs(gear.upgradesFor(player, slot)) do
                 assert(upgrade.item ~= blocked, 'Expected it not to come up')
@@ -179,6 +179,78 @@ describe('Adventurers and the strong monsters of Escha', function()
         assert(not gear.hunt(player), 'Expected no hunt at level 75')
     end)
 
+    it('know how to get the rare materials', function()
+        player = xi.test.world:spawnPlayer({ job = xi.job.WAR, level = 99 })
+        for itemId, text in pairs({
+            [xi.item.CLUMP_OF_IMPERIAL_TEA_LEAVES] = 'by harvesting in Bhaflau Thickets, about 1 time in 10. Bring a few of these: Sickle.',
+            [xi.item.ETHEREAL_SQUAMA             ] = 'That takes Yellow Abyssite.',
+            [xi.item.MUCULENT_INGOT              ] = 'That takes Orange Abyssite.',
+            [xi.item.INGOT_OF_BEFOULED_SILVER    ] = 'That takes Purple Abyssite.',
+            [xi.item.HANDFUL_OF_DRAGON_SCALES    ] = 'Trade this to the ??? there: Honey Wine.',
+            [2497                                ] = 'Tattered Hippogryph Wing, Cracked Wivre Horn, Mucid Ahriman Eyeball.',
+            [xi.item.ORMOLU_INGOT                ] = 'in about 1 chest in 75 of the A.M.A.N. Trove',
+        }) do
+            local way  = gear.ways(player, itemId)[1]
+            local told = way and gear.describeWay(player, way) or 'nothing'
+            assert(string.find(told, text, 1, true), told)
+        end
+    end)
+
+    it('tell where a rare material for a cursed piece is', function()
+        meet(xi.zone.NORG, -20, 0, -40)
+        team()
+        chat('where can i get carmine scale mail')
+        expectAnswer('to Alphollon C Meriard')
+        expectAnswer('Dragon Scales: Fafnir drops it in Dragons Aery')
+        expectAnswer('Want to hunt in Escha together?')
+    end)
+
+    -- The monster that these drops come from has to appear when somebody does what the adventurers say
+    it('are right about the monsters that have to be called', function()
+        for _, call in ipairs({
+            { xi.zone.BATALLIA_DOWNS,  xi.keyItem.YELLOW_ABYSSITE, 'Verthandi'    },
+            { xi.zone.NORTH_GUSTABERG, xi.keyItem.ORANGE_ABYSSITE, 'Blobdingnag'  },
+            { xi.zone.XARCABARD,       xi.keyItem.PURPLE_ABYSSITE, 'Lord_Ruthven' },
+        }) do
+            player    = xi.test.world:spawnPlayer({ zone = call[1], job = xi.job.WAR, level = 99 })
+            local mob = GetMobByID(zones[call[1]].mob.VOIDWALKER[call[2]][1])
+            assert(mob and mob:getName() == call[3], string.format('Expected %s, got %s', call[3], mob and mob:getName() or 'nothing'))
+            player:addKeyItem(call[2])
+            player:setPos(mob:getXPos(), mob:getYPos(), mob:getZPos(), 0)
+            xi.voidwalker.onHealing(player)
+            assert(mob:getStatus() == xi.status.UPDATE and not player:hasKeyItem(call[2]), string.format('Expected %s to come', call[3]))
+        end
+
+        player = xi.test.world:spawnPlayer({ zone = xi.zone.DRAGONS_AERY, job = xi.job.WAR, level = 99 })
+        player:addItem(xi.item.JUG_OF_HONEY_WINE)
+        player.entities:moveTo('qm_fafnir')
+        player.actions:tradeNpc('qm_fafnir', { xi.item.JUG_OF_HONEY_WINE })
+        tickFor(2)
+        assert(GetMobByID(zones[xi.zone.DRAGONS_AERY].mob.FAFNIR):isSpawned(), 'Expected Fafnir to come')
+    end)
+
+    it('are right about the tea leaves', function()
+        player = xi.test.world:spawnPlayer({ zone = xi.zone.BHAFLAU_THICKETS, job = xi.job.WAR, level = 99 })
+        local point   = GetNPCByID(zones[xi.zone.BHAFLAU_THICKETS].npc.HARVESTING[1])
+        local isThere = tickFor(120, function()
+            for _, item in ipairs(player:getFreeSlotsCount() < 3 and player:getItems() or {}) do
+                player:delItem(item:getID(), player:getItemCount(item:getID()))
+            end
+
+            player:addItem(xi.item.SICKLE)
+            point:setStatus(xi.status.NORMAL)
+            player:setPos(point:getXPos(), point:getYPos(), point:getZPos(), 0)
+            player.actions:tradeNpc(point, { xi.item.SICKLE })
+            if player:isInEvent() then
+                player.events:finish()
+            end
+
+            return player:hasItem(xi.item.CLUMP_OF_IMPERIAL_TEA_LEAVES)
+        end)
+
+        assert(isThere and player:hasItem(xi.item.CLUMP_OF_IMPERIAL_TEA_LEAVES), 'Expected tea leaves from harvesting')
+    end)
+
     it('explain an abjuration and offer to hunt for it', function()
         meet(xi.zone.NORG, -20, 0, -40)
         team()
@@ -187,7 +259,7 @@ describe('Adventurers and the strong monsters of Escha', function()
         expectAnswer('to Alphollon C Meriard in Northern San d\'Oria')
         expectAnswer('400 Domain Points. You have 0')
         expectAnswer('Eschite Ore')
-        expectAnswer('Want to hunt there together?')
+        expectAnswer('Want to hunt in Escha together?')
         chat('yes')
         expectAnswer('We are after the strong ones')
         local plan = AdventurerBody.mindOf(adventurerId).notes.plan

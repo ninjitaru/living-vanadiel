@@ -143,6 +143,7 @@ delay and how well the job knows that weapon.
 | Craft | Make it, or ask on the notice board |
 | Chest | Tell you, and offer to farm the key together |
 | Battlefield, casket, rare monster | Tell you |
+| Materials from fishing, gathering or a monster that has to be called | Tell you where, and what to bring |
 
 What they do with it:
 

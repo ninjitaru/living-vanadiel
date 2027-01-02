@@ -343,13 +343,31 @@ local function addShops(ways, source)
 end
 
 -- What those who beat the strong monsters of escha_hunts.lua can get
-local function addHighest(ways, source)
+local function addHighest(ways, source, isMaterial)
     for _, shop in ipairs(source.domain or {}) do
         table.insert(ways, { kind = 'domain', points = shop[1], zone = shop[2], npc = shop[3], x = shop[4], y = shop[5], z = shop[6] })
     end
 
     if source.trove then
-        table.insert(ways, { kind = 'trove', zone = xi.zone.LOWER_JEUNO, chance = source.trove })
+        table.insert(ways, { kind = 'trove', zone = xi.zone.LOWER_JEUNO, chance = source.trove, isMaterial = isMaterial })
+    end
+end
+
+-- What takes a tool, a rod or something to call a monster with. They tell about these, but do not do them alone.
+local function addErrands(ways, source, level)
+    for _, spot in ipairs(source.fishing or {}) do
+        table.insert(ways, { kind = 'fish', zone = spot[1], skill = spot[2] })
+    end
+
+    for _, spot in ipairs(source.gathering or {}) do
+        table.insert(ways, { kind = 'gather', zone = spot[1], how = spot[2], tool = spot[3], chance = spot[4] })
+    end
+
+    for _, monster in ipairs(source.called or {}) do
+        -- A whole party goes after these
+        if monster[3] <= level + 15 then
+            table.insert(ways, { kind = 'call', zone = monster[1], monster = monster[2], chance = monster[4], trades = monster[5], passes = monster[6] })
+        end
     end
 end
 
@@ -421,15 +439,12 @@ gear.ways = function(someone, itemId)
     end
 
     for _, trade in ipairs(source.abjurations or {}) do
-        table.insert(ways, { kind = 'abjuration', trades = { trade[1], trade[2] }, counts = {}, zone = trade[3], npc = trade[4], x = trade[5], y = trade[6], z = trade[7], missing = trade[8] })
+        table.insert(ways, { kind = 'abjuration', trades = { trade[1], trade[2] }, counts = {}, zone = trade[3], npc = trade[4], x = trade[5], y = trade[6], z = trade[7], scarce = trade[8] })
     end
 
-    for _, spot in ipairs(source.fishing or {}) do
-        table.insert(ways, { kind = 'fish', zone = spot[1], skill = spot[2] })
-    end
-
+    addErrands(ways, source, level)
     if level >= 99 then
-        addHighest(ways, source)
+        addHighest(ways, source, not infoOf(itemId))
     end
 
     return ways
@@ -484,6 +499,23 @@ local function describeBattle(way, zone)
     return text
 end
 
+-- A monster that only comes when somebody does the right thing
+local function describeCall(way, zone)
+    local text = string.format('%s drops it in %s, %s, but somebody has to call it.', pretty(way.monster), zone, oddsOf(way.chance))
+    if #way.trades > 0 then
+        local names = {}
+        for _, itemId in ipairs(way.trades) do
+            table.insert(names, gear.itemName(itemId))
+        end
+
+        return string.format('%s Trade this to the ??? there: %s.', text, table.concat(names, ', '))
+    elseif string.find(way.passes[1], 'Abyssite', 1, true) then
+        return string.format('%s That takes %s. Buy a Clear Abyssite from Assai Nybaem in Ru\'Lude Gardens, rest where it points, and beat what comes. With luck it changes into a better one.', text, way.passes[1])
+    end
+
+    return string.format('%s Touch the ??? there with these key items: %s.', text, table.concat(way.passes, ', '))
+end
+
 local describe =
 {
     ['shop'] = function(someone, way, zone)
@@ -504,14 +536,32 @@ local describe =
 
     ['abjuration'] = function(someone, way, zone)
         local text = string.format('Trade %s and %s to %s in %s for it.', gear.itemName(way.trades[1]), gear.itemName(way.trades[2]), pretty(way.npc), zone)
-        return way.missing and string.format('%s The second one takes %s, and I have no idea where to get that.', text, gear.itemName(way.missing)) or text
+        if not way.scarce then
+            return text
+        end
+
+        local trove = sources[way.scarce] and sources[way.scarce].trove
+        local where = trove and string.format('that is only in the A.M.A.N. Trove, in about 1 chest in %u. I would not wait for it', 100 / trove) or 'I know no way to get that'
+        return string.format('%s The second one takes %s, and %s.', text, gear.itemName(way.scarce), where)
     end,
 
     ['fish'] = function(someone, way, zone)
         return string.format('You can fish it up in %s, with a fishing skill of about %u.', zone, way.skill)
     end,
 
+    ['gather'] = function(someone, way, zone)
+        return string.format('You can get it by %s in %s, %s. Bring a few of these: %s.', way.how, zone, oddsOf(way.chance), gear.itemName(way.tool))
+    end,
+
+    ['call'] = function(someone, way, zone)
+        return describeCall(way, zone)
+    end,
+
     ['trove'] = function(someone, way, zone)
+        if way.isMaterial then
+            return string.format('It is in about 1 chest in %u of the A.M.A.N. Trove. Greyson in %s has the orbs to get in, for silver vouchers.', 100 / way.chance, zone)
+        end
+
         return string.format('With a lot of luck it is in a chest of the A.M.A.N. Trove. Greyson in %s has the orbs to get in, for silver vouchers. There is much more of that kind in there, so go for anything good.', zone)
     end,
 
@@ -624,7 +674,7 @@ gear.upgradesFor = function(someone, slot)
     for _, upgrade in ipairs(found) do
         upgrade.ways = {}
         for _, way in ipairs(gear.ways(someone, upgrade.item)) do
-            if not way.missing then
+            if not way.scarce then
                 table.insert(upgrade.ways, way)
             end
         end

@@ -467,7 +467,7 @@ end
 -- It has to make the cursed piece itself. Nobody gives their ore away.
 local function abjurationEffort(adventurer, way)
     local total = 15
-    if way.missing then
+    if way.scarce then
         return nil
     elseif gear.spare(adventurer, way.trades[1]) == 0 then
         local _, effort = gear.easiestWay(adventurer, way.trades[1])

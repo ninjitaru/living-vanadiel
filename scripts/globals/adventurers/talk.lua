@@ -219,8 +219,26 @@ end
 local function offerHunt(mind, player, itemId, count, points, tell)
     local way = gear.hunt(player)
     if way then
-        talk.speak(mind, 'Want to hunt there together? Say "yes".', tell)
+        talk.speak(mind, 'Want to hunt in Escha together? Say "yes".', tell)
         offer(mind, player, { kind = 'farm', item = itemId, count = count, points = points, way = way })
+    end
+end
+
+-- Where to get the ingredients that no shop or ordinary monster has, also those of ingredients that are made first
+local function tellErrands(mind, player, recipe, tell, told)
+    told = told or {}
+    for _, entry in ipairs(crafting.lacking(player, recipe, 1)) do
+        local itemId = entry[1]
+        local way    = gear.ways(player, itemId)[1]
+        if way and not told[itemId] then
+            told[itemId] = true
+            local inner  = way.kind == 'craft' and (crafting.recipeFor(itemId) or crafting.luckyRecipeFor(itemId))
+            if way.kind == 'gather' or way.kind == 'call' then
+                talk.speak(mind, string.format('%s: %s', gear.itemName(itemId), gear.describeWay(player, way)), tell)
+            elseif inner then
+                tellErrands(mind, player, inner, tell, told)
+            end
+        end
     end
 end
 
@@ -241,9 +259,10 @@ local function adviseAbjuration(mind, player, way, tell)
         lacksOre   = recipe.needs[ore] ~= nil and not player:hasItem(ore)
         local luck = recipe.item ~= cursed and ' It has to come out better than usual, so that takes some luck.' or ''
         talk.speak(mind, string.format('%s: made with %s %u. You still need %s.%s', gear.itemName(cursed), crafting.names[recipe.craft], recipe.skill, crafting.listItems(crafting.lacking(player, recipe, 1)), luck), tell)
+        tellErrands(mind, player, recipe, tell)
     end
 
-    if way.missing then
+    if way.scarce then
         return
     elseif lacksOre or points > player:getCurrency('domain_points') then
         offerHunt(mind, player, ore, lacksOre and 1 or 0, points, tell)
