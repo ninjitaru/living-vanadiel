@@ -661,6 +661,9 @@ all of them can be finished.
 | Zurim in Norg, who takes Domain Points | `scripts/zones/Norg/npcs/Zurim.lua` | Works. He takes no trades yet |
 | What adventurers say about ultimate weapons | `advice.ultimate` in `adventurers/advice.lua` | Says that nobody here could finish one. This has to change |
 
+**The rule: adventurers never give you ultimate gear. They teach you the way, and earn it together with you.** Decided on 2 January
+2027. It counts for part 13 too, and for close friends and partners.
+
 ### First, before writing code
 
 - [ ] In the real game, as a GM: `!additem 9879`, trade it to the Dealer Moogle in Port Bastok, and choose a weapon from each group.
@@ -750,14 +753,17 @@ all 34 the high chance.
 - [ ] Roll when an adventurer is created, and **once for those in a world that already exists**. Write down that it was done, for example in
       `adventurer_memories` with player 0. Otherwise everybody gets new rolls at every start
 - [ ] Mark the items with a signature, like `borrowedName` in `gear.lua` does, so that they are known again after a restart
-- [ ] **Never give them away.** `gear.findGift` offers you what they do not wear if it is better than yours, and some of this can be traded.
-      Also keep it out of selling, trades for crafting and `gear.giveBack`
+- [ ] **Never give them away**, see the rule in part 12. `gear.findGift` offers you what they do not wear if it is better than yours, and
+      some of this can be traded. Also keep it out of selling, trades for crafting and `gear.giveBack`
+- [ ] When you ask for it ("can I have your Excalibur?", "give me your sword"), they say no in a friendly way, and offer to help you earn
+      your own: what it takes, what you still lack, and whether to go now. For a weapon that is the hunt of part 12. For a piece with a
+      source here it is that way, from `gear.ways`. For a piece without one they say so honestly, and name the best one you can get
 - [ ] The two slots of a pair never get the same item. No second hand for a two-handed weapon. Roll the main hand first
 - [ ] They still look for gear of their level until then. `gear.wishes` and `gear.chooseErrand` must not think that the slot is done
 - [ ] Settings: `ADVENTURER_HEIRLOOM_CHANCE = 2` and `ADVENTURER_HEIRLOOM_CHANCE_UNIQUE = 20` in `settings/default/main.lua`, 0 for none
 - [ ] `persona.lua` and `chatter.lua`: the story, and an answer to "what is your best weapon?". `advice.ultimate` may say that it owns one
 - [ ] A row in [not-the-real-game.md](not-the-real-game.md), **in the same commit**: they did not earn these
-- [ ] Tests: the share over many rolls, only one roll for each person, nothing given away or sold, worn at level 99 and not at 50, and
+- [ ] Tests: the share over many rolls, only one roll for each person, nothing given away or sold, also not to a partner who asks, worn at level 99 and not at 50, and
       that it is for their favourite job
 
 **With part 12:** these people have theirs from the start. Everybody else still waits until you have your first voucher.
