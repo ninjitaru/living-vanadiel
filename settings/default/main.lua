@@ -359,6 +359,11 @@ xi.settings.main =
     ADVENTURER_LOGOUT_DELAY = 180,  -- Seconds adventurers stay in a zone after its last player leaves.
     ADVENTURER_FIRST_WORDS  = 20,   -- Minutes between two friends who write to you by themselves. 0 = they never do.
 
+    -- Some own an ultimate weapon or other equipment of the highest level from the start. Percent for each of 15 slots, rolled once in the life of each.
+    -- 0 = nobody. Those who have something already keep it.
+    ADVENTURER_HEIRLOOM_CHANCE        = 2,
+    ADVENTURER_HEIRLOOM_CHANCE_UNIQUE = 20, -- For the 34 with a home of their own, in adventurers/people.lua
+
     -- What the written lines do not cover can go to an AI model, when tools/adventurer_ai.py runs next to the server. Tokens cost
     -- money, so it stops at these limits and they use their written lines again. 0 = no AI. Use !aibudget to see where they went.
     ADVENTURER_AI_MODEL          = 'claude-haiku-5-5',

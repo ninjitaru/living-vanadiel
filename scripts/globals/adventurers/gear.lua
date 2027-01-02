@@ -861,6 +861,46 @@ local function isWorn(someone, item)
     return wornSlot(someone, item) ~= nil
 end
 
+-- Whether it can go in this slot for their job
+gear.goesIn = function(someone, itemId, slot)
+    return fits(someone, infoOf(itemId), slot) == true
+end
+
+-- Whether a weapon leaves no hand free
+gear.fillsBothHands = function(itemId)
+    local info = infoOf(itemId)
+    return info ~= false and (info.twoHanded or info.skill == xi.skill.HAND_TO_HAND)
+end
+
+-- The best of a list for a slot, whether or not there is a way to get it. Not those in except: { [item] = true }.
+gear.bestOf = function(someone, slot, list, count, except)
+    local found = {}
+    for _, itemId in ipairs(list) do
+        if
+            not except[itemId] and
+            fits(someone, infoOf(itemId), slot) and
+            usable(someone, itemId)
+        then
+            table.insert(found, { item = itemId, score = gear.score(someone, itemId, slot) })
+        end
+    end
+
+    table.sort(found, function(a, b)
+        if a.score == b.score then
+            return a.item < b.item
+        end
+
+        return a.score > b.score
+    end)
+
+    local best = {}
+    for index = 1, math.min(count, #found) do
+        table.insert(best, found[index].item)
+    end
+
+    return best
+end
+
 -- Puts on the best of what it carries. Returns whether anything changed.
 gear.wearBest = function(adventurer)
     local changed = false
@@ -1017,6 +1057,7 @@ gear.findGift = function(adventurer, player, refused)
             not player:hasItem(itemId) and
             not isWorn(adventurer, item) and
             not gear.isBorrowed(item) and
+            not xi.adventurers.heirlooms.isOne(adventurer:getID(), itemId) and
             gear.improves(player, itemId)
         then
             return itemId
@@ -1037,7 +1078,8 @@ gear.findJunk = function(adventurer, keep)
             not supplies.isSupply(itemId) and
             not keep(itemId) and
             not gear.isBorrowed(item) and
-            not isWorn(adventurer, item)
+            not isWorn(adventurer, item) and
+            not xi.adventurers.heirlooms.isOne(adventurer:getID(), itemId)
         then
             table.insert(junk, item:getSlotID())
         end
@@ -1048,6 +1090,14 @@ end
 
 -- How many it has that it does not wear
 gear.spare = function(someone, itemId)
+    if
+        infoOf(itemId) and
+        AdventurerBody.isAdventurer(someone:getID()) and
+        xi.adventurers.heirlooms.isOne(someone:getID(), itemId)
+    then
+        return 0
+    end
+
     local count = someone:getItemCount(itemId)
     for slot = 0, xi.MAX_SLOTID do
         if someone:getEquipID(slot) == itemId then

@@ -44,7 +44,7 @@ The chance is 15%, and 45% with `DROP_RATE_MULTIPLIER = 3.0`.
 | A rare monster appears 5 times as often instead of a normal one | 1 | `NM_LOTTERY_CHANCE` in `settings/main.lua` |
 | No rare monster stays away for more than 30 minutes | Up to several days | `NM_RESPAWN_MAX` in `settings/map.lua` |
 
-Adventurers tell the chance before these settings, so the true one is better than what they say.
+Adventurers tell the true chance, with these settings.
 
 ## Dying
 
@@ -80,6 +80,7 @@ routes and recipes. These are the rules that they do not share with players:
 | Here | Real |
 |---|---|
 | They change job anywhere, and fight at your level in your party without losing anything | A Mog House for the job, and Level Sync with its limits |
+| Some own an ultimate weapon or other equipment of the highest level from the start, by luck. They did not earn it, and there may be no way to get it here. They wear it from level 99, and never give it away. `ADVENTURER_HEIRLOOM_CHANCE` and `ADVENTURER_HEIRLOOM_CHANCE_UNIQUE` in `settings/main.lua`, 0 for none | You earn every piece |
 | They lend themselves gear for a job they have nothing for, signed "Borrowed" | You wear what you own |
 | While nobody is near they gain levels, gil, merits, Sparks, Domain Points and sometimes armor by the hour | You have to play |
 | They offer a shortcut to the zone next to where you want to go | You travel |

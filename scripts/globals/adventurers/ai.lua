@@ -122,6 +122,11 @@ ai.scene = function(who, player, bond, text)
     }
 
     table.insert(lines, 2, describeLife(who, player, bond))
+    local treasure = xi.adventurers.heirlooms.describe(who.id, who.level)
+    if treasure then
+        table.insert(lines, treasure)
+    end
+
     table.insert(lines, chatter.around(player, mind))
     for index = 1, 2 do
         local story, when = company.story(who.id, player:getID(), index)

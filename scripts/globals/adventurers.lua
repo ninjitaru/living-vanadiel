@@ -16,6 +16,7 @@ require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/escha')
 require('scripts/globals/adventurers/gear')
 require('scripts/globals/adventurers/growth')
+require('scripts/globals/adventurers/heirlooms')
 require('scripts/globals/adventurers/helping')
 require('scripts/globals/adventurers/magic')
 require('scripts/globals/adventurers/people')
@@ -1774,6 +1775,7 @@ local function noteLevel(adventurer, mind)
     local level = adventurer:getJobLevel(mind.favouriteJob)
     if level > (mind.bestLevel or level) then
         company.remember(adventurer, nil, 'level', tostring(level))
+        xi.adventurers.heirlooms.settle(adventurer, mind)
     end
 
     mind.bestLevel = level

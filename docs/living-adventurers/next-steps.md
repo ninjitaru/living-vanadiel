@@ -28,7 +28,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Chat about anything, 113 women and 37 men, and outfits chosen by looks (part 11)
 - [x] Try AI chat with a real account, and judge it (part 11). Nobody has chatted inside the game yet
 - [ ] Earn an ultimate weapon of item level 119 with a voucher from Escha (part 12, only planned)
-- [ ] Some adventurers start with ultimate weapons and equipment (part 13, only planned)
+- [x] Some adventurers start with ultimate weapons and equipment (part 13)
 
 ## Continue here on the PC
 
@@ -49,8 +49,8 @@ Then start the server as always. Your own `settings/main.lua` keeps its old valu
 
 **3. Play**, and go through the "Try it in the game" lists. Start with part 11. Nobody has checked any of this in the real game yet.
 
-**4. Build the ultimate weapon voucher** (part 12), **and the adventurers who already own ultimate gear** (part 13). Both were decided
-on 2 January 2027 and are only planned. Nothing of them is built.
+**4. Build the ultimate weapon voucher** (part 12). Decided on 2 January 2027 and only planned. The adventurers who already own ultimate
+gear (part 13) are built.
 
 **Good to know**
 
@@ -759,7 +759,7 @@ on 2 January 2027: do not raise their HP and do not lower the bonus because of i
 - Is 3,000 points right? Play one round first, and see how long it really takes.
 - Should a second weapon cost the same? The plan says yes.
 
-## Part 13: some adventurers start with ultimate gear (planned, not built)
+## Part 13: some adventurers start with ultimate gear (done)
 
 **The goal:** a few people in the world already own an ultimate weapon or the best equipment, even when their level is far too low to
 wear it. Others own none. Luck decides.
@@ -801,21 +801,36 @@ the same weapon. If somebody rolls a full set, or everybody is lucky, that is fi
 
 ### Steps
 
-- [ ] Roll when an adventurer is created, and **once for those in a world that already exists**. Write down that it was done, for example in
+- [x] Roll when an adventurer is created, and **once for those in a world that already exists**. Write down that it was done, for example in
       `adventurer_memories` with player 0. Otherwise everybody gets new rolls at every start
-- [ ] Mark the items with a signature, like `borrowedName` in `gear.lua` does, so that they are known again after a restart
-- [ ] **Never give them away**, see the rule in part 12. `gear.findGift` offers you what they do not wear if it is better than yours, and
+- [x] Mark the items with a signature, like `borrowedName` in `gear.lua` does, so that they are known again after a restart
+- [x] **Never give them away**, see the rule in part 12. `gear.findGift` offers you what they do not wear if it is better than yours, and
       some of this can be traded. Also keep it out of selling, trades for crafting and `gear.giveBack`
-- [ ] When you ask for it ("can I have your Excalibur?", "give me your sword"), they say no in a friendly way, and offer to help you earn
+- [x] When you ask for it ("can I have your Excalibur?", "give me your sword"), they say no in a friendly way, and offer to help you earn
       your own: what it takes, what you still lack, and whether to go now. For a weapon that is the hunt of part 12. For a piece with a
       source here it is that way, from `gear.ways`. For a piece without one they say so honestly, and name the best one you can get
-- [ ] The two slots of a pair never get the same item. No second hand for a two-handed weapon. Roll the main hand first
-- [ ] They still look for gear of their level until then. `gear.wishes` and `gear.chooseErrand` must not think that the slot is done
-- [ ] Settings: `ADVENTURER_HEIRLOOM_CHANCE = 2` and `ADVENTURER_HEIRLOOM_CHANCE_UNIQUE = 20` in `settings/default/main.lua`, 0 for none
-- [ ] `persona.lua` and `chatter.lua`: the story, and an answer to "what is your best weapon?". `advice.ultimate` may say that it owns one
-- [ ] A row in [not-the-real-game.md](not-the-real-game.md), **in the same commit**: they did not earn these
-- [ ] Tests: the share over many rolls, only one roll for each person, nothing given away or sold, also not to a partner who asks, worn at level 99 and not at 50, and
+- [x] The two slots of a pair never get the same item. No second hand for a two-handed weapon. Roll the main hand first
+- [x] They still look for gear of their level until then. `gear.wishes` and `gear.chooseErrand` must not think that the slot is done
+- [x] Settings: `ADVENTURER_HEIRLOOM_CHANCE = 2` and `ADVENTURER_HEIRLOOM_CHANCE_UNIQUE = 20` in `settings/default/main.lua`, 0 for none
+- [x] `persona.lua` and `chatter.lua`: the story, and an answer to "what is your best weapon?". `advice.ultimate` may say that it owns one
+- [x] A row in [not-the-real-game.md](not-the-real-game.md), **in the same commit**: they did not earn these
+- [x] Tests: the share over many rolls, only one roll for each person, nothing given away or sold, also not to a partner who asks, worn at level 99 and not at 50, and
       that it is for their favourite job
+
+### How it was built
+
+`heirlooms.lua`, with the list of the best equipment in `top_gear.lua` (from `tools/build_top_gear.py`). Three things are different from the plan:
+
+- What each one owns is in `char_vars`: `Heirlooms` when they had their chance, `Heirloom<slot>` for each piece. So no signature is needed, and
+  nothing is trimmed away like in `adventurer_memories`. With both settings at 0 nobody uses up their chance.
+- A piece stays **at home** until their level allows it, and then it is in the bag. So it can not be sold or traded by mistake, takes no space,
+  and they look for gear of their level as before.
+- Suits that cover several slots are left out. They pushed off what was worn there.
+
+The roll happens the first time somebody comes into the world. Asked for an ultimate weapon, they tell what `advice.ultimate` knows until the
+hunt of part 12 is there.
+
+`XI_FIGHTS_HEIRLOOMS=20 tools/adventurer_fights.sh king` measures fights with it.
 
 **With part 12:** these people have theirs from the start. Everybody else still waits until you have your first voucher.
 

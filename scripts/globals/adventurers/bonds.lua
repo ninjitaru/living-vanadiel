@@ -177,6 +177,10 @@ end
 
 -- Makes up for the time it was not in anyone's sight: levels, gil, crafting and gear, by the hour
 bonds.catchUp = function(adventurer, mind)
+    if not mind.notes.caughtUp then
+        xi.adventurers.heirlooms.settle(adventurer, mind)
+    end
+
     local hours = math.min(mind.hoursAway or 0, 24 * 30)
     local skill = crafting.skills[bonds.favouriteCraft(adventurer)]
     local known = adventurer:getCharSkillLevel(skill)

@@ -11,6 +11,7 @@
 --   XI_FIGHTS_ONLY     patterns for the names below, like "boss" or "Serket,50"
 --   XI_FIGHTS_REPEATS  fights of each kind (default 4)
 --   XI_FIGHTS_OLDER    wear what was good this many levels ago (default 0)
+--   XI_FIGHTS_HEIRLOOMS  how likely they own the best equipment of the game, in percent for each slot (default 0)
 --   XI_FIGHTS_REVIVE   1 = the fallen get up after a while, as the settings of this fork have it (default: they stay down)
 --   XI_FIGHTS_PARTY    what the five like to be, like PLD,WHM,BRD,COR,SAM. They stay that. "random" = any jobs
 --   XI_FIGHTS_PLAYER   "simple" only hits (default), "helps" also uses the weapon skills they ask for
@@ -26,6 +27,7 @@ local older   = tonumber(os.getenv('XI_FIGHTS_OLDER') or '') or 0
 local helps   = os.getenv('XI_FIGHTS_PLAYER') == 'helps'
 local wanted  = os.getenv('XI_FIGHTS_PARTY') or ''
 local verbose = os.getenv('XI_FIGHTS_VERBOSE') == '1'
+local lucky   = tonumber(os.getenv('XI_FIGHTS_HEIRLOOMS') or '') or 0
 local revives = os.getenv('XI_FIGHTS_REVIVE') == '1'
 
 local function isWanted(name)
@@ -337,6 +339,7 @@ describe('#benchmark Adventurer fights', function()
 
         xi.test.world:setSetting('main.ADVENTURER_LOGOUT_DELAY', 180)
         xi.test.world:setSetting('main.REVIVE_IN_PLACE', true)
+        xi.test.world:setSetting('main.ADVENTURER_HEIRLOOM_CHANCE', lucky)
         xi.test.world:setSetting('main.REVIVE_DELAY', revives and 10 or 3600)
         xi.test.world:setSetting('main.REVIVE_DELAY_MAX', revives and 120 or 3600)
         ids = {}

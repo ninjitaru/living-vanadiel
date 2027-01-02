@@ -719,6 +719,14 @@ talk.suggest = function(adventurer, mind, player)
         return true
     end
 
+    -- Something to be proud of
+    if
+        notes.tips >= 3 and
+        xi.adventurers.heirlooms.mention(adventurer, mind, player)
+    then
+        return true
+    end
+
     -- Something it wears itself that would suit the player too
     for _, slot in ipairs(gear.slots) do
         local itemId = adventurer:getEquipID(slot)
@@ -1426,6 +1434,7 @@ local function answerBest(adventurer, mind, player, text, tell, isSorted)
         not chatter.isInDanger(mind) and
         not isLife and
         (
+            (isForMe and xi.adventurers.heirlooms.answer(mind, player, adventurer:getID(), adventurer:getJobLevel(mind.favouriteJob), text, tell)) or
             (advice.isPlain(text) and advice.answer(adventurer, mind, player, text, tell)) or
             (isForMe and knowledge.answer(mind, player, text, tell)) or
             (isForMe and answerFollowUp(mind, player, text, tell))
@@ -1582,6 +1591,11 @@ xi.adventurers.onHearFar = function(charId, player, text, isSorted)
     if offered and offered.till >= mind.now and says(text, yes) then
         mind.notes.offer = nil
         talk.speak(mind, string.format('Gladly! %s', invite))
+    elseif
+        not question.isLife(text) and
+        xi.adventurers.heirlooms.answer(mind, player, charId, who.level, text, id)
+    then
+        chatter.turnTo(mind)
     elseif found and found.isFirst then
         chat(who, mind, player, found, text, id, isSorted)
     elseif
