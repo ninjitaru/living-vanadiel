@@ -27,6 +27,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] General questions: best weapon, where to level, what to do next (see Talking in design.md)
 - [x] Chat about anything, 113 women and 37 men, and outfits chosen by looks (part 11)
 - [ ] Try AI chat with a real account. Only a pretend one was tested
+- [ ] Earn an ultimate weapon of item level 119 with a voucher from Escha (part 12, only planned)
 
 ## Continue here on the PC
 
@@ -47,6 +48,8 @@ Then start the server as always. Your own `settings/main.lua` keeps its old valu
 
 **3. Play**, and go through the "Try it in the game" lists. Start with part 11. Nobody has checked any of this in the real game yet.
 
+**4. Build the ultimate weapon voucher** (part 12). Decided on 2 January 2027, planned, and nothing of it is built.
+
 **Good to know**
 
 - These tests fail now and then, or always, and are no reason to stop:
@@ -59,9 +62,7 @@ Then start the server as always. Your own `settings/main.lua` keeps its old valu
 | `adventurers_plays.lua`, "as BRD, and put a second monster to sleep" | Once, then passed 4 of 4 times. Maybe the monster resisted |
 
 - The PC could not push to GitHub the last time it tried. Sign in there with your own account before you change code.
-- An open idea that needs your decision: on this server no ultimate weapon can be finished up to item level 119, and mythic,
-  aeonic, ergon and prime weapons can not be built at all (see Talking in design.md). We could add a way that works alone, with a
-  row in [not-the-real-game.md](not-the-real-game.md).
+- No ultimate weapon can be earned up to item level 119 yet. That is the next thing to build, see part 12.
 
 ## Part 1: set up the gaming PC
 
@@ -636,6 +637,73 @@ To add lines, edit `chatter_lines.lua` directly. Its first lines explain the sig
 - [ ] Tell one about an exam tomorrow, and see whether they ask the next day
 - [ ] Look at the women in Jeuno. Do their outfits look good, and does a fighting one show hers, too?
 - [ ] See whether anybody talks too much, or answers when you meant somebody else
+
+## Part 12: earn an ultimate weapon (planned, not built)
+
+**The goal:** you and your adventurers beat the strong monsters in Escha - Ru'Aun, and that earns a voucher for one finished ultimate
+weapon of your choice. It works for every job, and alone with adventurers.
+
+### Why it is needed
+
+The weapons are in the game, with their stats. What LandSandBoat lacks is a way to get them: no quest, monster or shop gives one of
+item level 119. By playing you get a relic weapon up to level 99, and Verethragna, Almace and Kannagi up to 90. On the real server
+all of them can be finished.
+
+### What is there already
+
+| Part | Where | State |
+|---|---|---|
+| A moogle that takes a voucher for a finished weapon | `scripts/globals/dealer_moogle.lua`, list 62. Dealer Moogles in Port San d'Oria, Port Bastok, Port Windurst and the Chocobo Circuit | Written by LandSandBoat. **Nobody has tried it here** |
+| The voucher, Mog Kupon W-RMEA | Item 9879, `xi.item.MOG_KUPON_W_RMEA`. It can not be traded or sold | There, but nothing gives it |
+| Eleven strong monsters, Domain Points and seven rare materials | `scripts/globals/escha_hunts.lua`, part 10 | Works in the tests |
+| Zurim in Norg, who takes Domain Points | `scripts/zones/Norg/npcs/Zurim.lua` | Works. He takes no trades yet |
+| What adventurers say about ultimate weapons | `advice.ultimate` in `adventurers/advice.lua` | Says that nobody here could finish one. This has to change |
+
+### First, before writing code
+
+- [ ] In the real game, as a GM: `!additem 9879`, trade it to the Dealer Moogle in Port Bastok, and choose a weapon from each group.
+      See whether you get the one you chose.
+
+The game client draws that menu, and the list in `dealer_moogle.lua` must have the same order. No test without the game can show
+that. Also look what happens when you close the menu and talk to the moogle again: then it goes by the key item, in another way.
+If the menu is wrong and can not be put right, skip the moogle, and let Zurim give the weapon itself: you trade him something that
+says which one you want.
+
+### How it should work
+
+1. Be level 99, and collect **one of each of the seven rare materials** and **3,000 Domain Points**.
+2. Trade the seven materials to Zurim. He takes the points too, and gives the voucher. His shop menu is drawn by the client, so the
+   voucher can not be put in there. That is why it is a trade.
+3. Trade the voucher to a Dealer Moogle and choose.
+
+**Why this price.** All eleven monsters together give 750 points, so 3,000 are four rounds, or 44 fights. They took a party 1.5 to 5.5
+minutes each in the tests, so about 1 to 4 hours of fighting, without the way and the waiting. With this fork's drop rates the seven
+materials take about four rounds as well. It is a first guess: put the points in `settings/default/main.lua` as
+`ULTIMATE_VOUCHER_POINTS`, and let 0 turn it off. An abjuration costs 400, for comparison.
+
+### Steps
+
+- [ ] `entity.onTrade` for Zurim: check the level, all seven materials, the points and a free place in the bag **before** taking
+      anything. Say in plain words what is missing. Take the points only when the voucher was really given
+- [ ] The setting, off at 0, and off too when `ESCHA_HUNT_RESPAWN` is 0, because then nobody can get the materials
+- [ ] `advice.ultimate`: explain the three steps, what this player still lacks, and offer to hunt together, like for an abjuration
+      (`gear.lua` and `work.lua`). `guide.lua` or `words.lua` should know "voucher", "kupon" and "RMEA"
+- [ ] Hunting together goes for the material you lack most, and says how many points are left
+- [ ] The materials are needed for abjurations as well. An adventurer warns you before it uses or suggests the last one
+- [ ] Adventurers can earn one for themselves, for their favourite job, but **only after you have your first one**. They get 10 points
+      an hour while nobody watches, so 3,000 would take them about 12 days
+- [ ] Rows in [not-the-real-game.md](not-the-real-game.md), **in the same commit**: the trade with Zurim, its price, and that the
+      weapons come from a voucher. On the real server they take months of upgrades, and this voucher is a prize of an event
+- [ ] Correct "can not" about ultimate weapons in design.md, under Talking
+- [ ] Tests: the trade with everything, with one thing missing, with a full bag, and with the setting at 0. The voucher to the moogle
+      for one weapon of each group. What an adventurer answers to "how do I get Excalibur?"
+- [ ] Measure the fights at 99 again with one such weapon in the party. The last stage makes skillchains 4.7 times as strong, so bosses
+      may become too easy. If so, raise the HP of the bosses or lower the bonus (`tools/build_chain_bonus.py`)
+
+### To decide when you get there
+
+- Is 3,000 points right? Play one round first, and see how long it really takes.
+- Should a second weapon cost the same? The plan says yes.
 
 ## Testing without the game
 
