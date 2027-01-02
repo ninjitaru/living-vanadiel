@@ -1060,7 +1060,7 @@ local function answerFacts(adventurer, mind, player, text, tell)
     -- "where do I get a shield", and "what about the legs" after a talk about gear
     local slot     = slotIn(text)
     local isRecent = mind.notes.gearAt and GetSystemTime() - mind.notes.gearAt < 180
-    if slot and (isRecent or says(text, askPart)) then
+    if slot and ((isRecent and asksFor(text)) or says(text, askPart)) then
         mind.notes.gearAt = GetSystemTime()
         talk.adviseGear(mind, player, tell, slot)
         return true
@@ -1104,9 +1104,21 @@ local function answerLoosely(adventurer, mind, player, text, tell)
     return answerName(adventurer, mind, player, text, tell, select(2, string.gsub(text, '%S+', '')) <= 6)
 end
 
+local dontKnow =
+{
+    'I am not sure about that one, sorry.',
+    'You got me there. I do not know that one.',
+    'Hm, I never found that out myself.',
+}
+
 -- Says what chatter.lua came up with. What that is not sure about goes to the AI first, if there is one. Returns whether
 -- somebody answers.
 local function chat(who, mind, player, found, text, tell, isSorted)
+    if isSorted and isSorted.needsName then
+        talk.speak(mind, dontKnow[math.random(#dontKnow)], tell)
+        return true
+    end
+
     if not found or found.text == '' then
         return found ~= nil
     elseif
@@ -1166,15 +1178,29 @@ local function answerUseful(adventurer, mind, player, text, tell)
     return answerFacts(adventurer, mind, player, text, tell)
 end
 
+-- So that the AI knows what was just explained when the talk goes on
+local function noteFacts(adventurer, mind, player, text, isSorted, before)
+    local said = {}
+    for index = before + 1, #(mind.lines or {}) do
+        table.insert(said, mind.lines[index].text)
+    end
+
+    if #said > 0 then
+        ai.note(adventurer:getID(), player:getID(), isSorted and isSorted.asked or text, table.concat(said, ' '))
+    end
+end
+
 -- From the surest answer to the vaguest
 local function answerBest(adventurer, mind, player, text, tell, isSorted)
     local byTell = tell ~= nil
+    local before = #(mind.lines or {})
     local isTalking, isForMe = isMeant(adventurer, mind, player, byTell)
     if
         not chatter.isInDanger(mind) and
         advice.isPlain(text) and
         advice.answer(adventurer, mind, player, text, tell)
     then
+        noteFacts(adventurer, mind, player, text, isSorted, before)
         chatter.turnTo(mind)
         return
     end
@@ -1191,12 +1217,14 @@ local function answerBest(adventurer, mind, player, text, tell, isSorted)
         chat(who, mind, player, found, text, tell, isSorted)
         return
     elseif answerUseful(adventurer, mind, player, text, tell) then
+        noteFacts(adventurer, mind, player, text, isSorted, before)
         chatter.turnTo(mind)
         return
     elseif found and not found.isShape then
         chat(who, mind, player, found, text, tell, isSorted)
         return
     elseif answerLoosely(adventurer, mind, player, text, tell) then
+        noteFacts(adventurer, mind, player, text, isSorted, before)
         chatter.turnTo(mind)
         return
     elseif not isForMe or isNoise then
@@ -1215,7 +1243,7 @@ local function answerBest(adventurer, mind, player, text, tell, isSorted)
 end
 
 -- Someone said something and this adventurer is the one to answer. isSorted: the AI put it into these words, so do not ask it
--- again.
+-- again. { asked = what they really said, needsName = it is about something with a name }
 xi.adventurers.onHear = function(adventurer, mind, player, text, byTell, isSorted)
     local tell    = byTell and player:getID() or nil
     local offered = mind.notes.offer

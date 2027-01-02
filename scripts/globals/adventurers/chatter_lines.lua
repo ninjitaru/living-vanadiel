@@ -2134,6 +2134,7 @@ local lines =
             'cannot go on',
             'bother (waking|getting) up',
             '(nobody|no one|noone) would (even )?(notice|care|miss me) (if|when) i *',
+            '(not think|doubt) (anyone|anybody|somebody) would (even |really )?(notice|care|miss me) (if|when) i *',
             '(better|easier) if i (was|were) (not here|gone|dead)',
             '(not|never) wake up (again|anymore)',
             'nothing (to live for|matters anymore)',
@@ -7455,7 +7456,7 @@ local lines =
         asks  =
         {
             '(trust|tell|give|ask) (adventurers|us|random people|strangers) *',
-            '(state )?secrets',
+            '(state |royal )secrets',
             'why (does|do) (everyone|they|the (king|archduke|president|star sibyl)) (trust|ask|send|need) (us|me|adventurers)',
         },
 

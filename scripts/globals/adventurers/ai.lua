@@ -103,17 +103,22 @@ local function describeLife(who, player, bond)
     end
 
     local about = { who = life, self = who, player = player, bond = bond, notes = {} }
-    return chatter.fill(about, string.format('You are a %s, {people}, {age} years old, from {city}. Family: {family}. You like {hobby}, {food} and {myweather}. You dream of: {dream}. You fear: {fear}.', life.isWoman and 'woman' or 'man'))
+    return chatter.fill(about, string.format('You are a %s, {people}, {age} years old, from {city}. Only for when they ask about you: family: {family}. You like {hobby}, {food} and {myweather}. You dream of: {dream}. You fear: {fear}.', life.isWoman and 'woman' or 'man'))
 end
 
 -- What the model gets to know. Short, because every word costs.
 ai.scene = function(who, player, bond, text)
-    local mind  = AdventurerBody.mindOf(who.id)
+    local mind   = AdventurerBody.mindOf(who.id)
+    local before = ai.last[string.format('%u %u', who.id, player:getID())]
+    before       = before and GetSystemTime() - before.at < lasts and before or nil
+
+    -- It only hears the name when a talk begins, or it says it in every answer
+    local name  = before and 'somebody you are talking with' or player:getName()
     local lines =
     {
         string.format('You: %s, level %u %s, in %s.', who.name, who.level, xi.jobName[who.job][2], travel.zoneName(who.zone)),
         string.format('Traits 0-100: outgoing %u, kind %u, brave %u.', who.sociability, who.kindness, who.courage),
-        string.format('The player: %s, level %u, in %s. To you they are: %s.', player:getName(), player:getMainLvl(), travel.zoneName(player:getZoneID()), company.rank(bond)),
+        string.format('The player: %s, level %u, in %s. To you they are: %s.', name, player:getMainLvl(), travel.zoneName(player:getZoneID()), company.rank(bond)),
     }
 
     table.insert(lines, 2, describeLife(who, player, bond))
@@ -137,8 +142,7 @@ ai.scene = function(who, player, bond, text)
         table.insert(lines, 'No romance and no flirting with them, you two are friends.')
     end
 
-    local before = ai.last[string.format('%u %u', who.id, player:getID())]
-    if before and GetSystemTime() - before.at < lasts then
+    if before then
         for _, turn in ipairs(before) do
             table.insert(lines, string.format('They said: %s', turn.asked))
             table.insert(lines, string.format('You said: %s', turn.said))
@@ -193,6 +197,7 @@ local questions =
     craft    = 'craft %s',
     chain    = 'skillchain',
     farm     = 'farm',
+    food     = 'best food for a fight',
     join     = 'join me',
     go_on    = 'continue',
     recall   = 'remember',
@@ -200,16 +205,20 @@ local questions =
     no       = 'no',
 }
 
+-- These need a name that the written lines know. Without one, small talk about it would miss the point.
+local needsName = set{ 'place', 'item', 'make', 'quest', 'craft' }
+
 -- Puts it to the written lines again, this time in words they know
 local function askInOtherWords(question, route, about)
     local player     = GetPlayerByID(question.player)
     local adventurer = GetPlayerByID(question.who.id)
     local mind       = AdventurerBody.mindOf(question.who.id)
     local text       = string.lower(string.format(questions[route], about))
+    local sorted     = { asked = question.text, needsName = needsName[route] }
     if player and adventurer and mind then
-        xi.adventurers.onHear(adventurer, mind, player, text, question.tell ~= nil, true)
+        xi.adventurers.onHear(adventurer, mind, player, text, question.tell ~= nil, sorted)
     elseif player and question.tell then
-        xi.adventurers.onHearFar(question.who.id, player, text, true)
+        xi.adventurers.onHearFar(question.who.id, player, text, sorted)
     end
 end
 
@@ -260,6 +269,8 @@ local function take(answer)
         askInOtherWords(question, route, about)
     elseif route == 'chat' then
         reply(question, text)
+    elseif question.tell or string.find(question.text, '?', 1, true) then
+        reply(question, question.fallback or notHeard) -- A tell is always meant for them
     end
 end
 

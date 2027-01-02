@@ -26,7 +26,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Strong monsters in Escha - Ru'Aun, abjurations, Domain Points, the Sahagin Key (part 10)
 - [x] General questions: best weapon, where to level, what to do next (see Talking in design.md)
 - [x] Chat about anything, 113 women and 37 men, and outfits chosen by looks (part 11)
-- [ ] Try AI chat with a real account. Only a pretend one was tested
+- [x] Try AI chat with a real account, and judge it (part 11). Nobody has chatted inside the game yet
 - [ ] Earn an ultimate weapon of item level 119 with a voucher from Escha (part 12, only planned)
 - [ ] Some adventurers start with ultimate weapons and equipment (part 13, only planned)
 
@@ -620,14 +620,41 @@ with AI chat on has not been measured.
   the instructions of `tools/adventurer_ai.py`, but that was not tried again.
 - An answer takes about 10 ms on the Mac, and now and then up to 200 ms. If the game stutters when you chat, look at `chatter.find`.
 
+### With the real AI
+
+On 2 January 2027, two other Claudes wrote 299 new lines without seeing the project, and others judged the answers without knowing which
+came from the AI. The first set was used to find mistakes, the second only for the score at the end.
+
+| | First set (150), before the changes | Second set (149), after them |
+|---|---|---|
+| Written lines alone | 0.81 | 0.63 |
+| With the AI | 1.37 | 1.33 |
+| Free chat that the AI answered itself | 1.50 (109 lines) | 1.66 (103 lines) |
+| Questions that the AI gave back to the written lines | 0.54 (13 lines) | 0.17 (18 lines) |
+
+The second set is harder, so compare within a column. These judges are also stricter than those of the first three sets.
+
+- **The AI talked about itself all the time.** In 65 of 109 answers it brought up its father's boat, the fog or a pie, because every question
+  tells it its whole life. It is now told that these are only for when somebody asks.
+- It ended in the middle of a sentence when it wrote too much, also in the middle of "call a crisis line". Now a sentence is left out.
+- It did not know what the written lines had just explained. Now it does.
+- After the second score, two things changed that it does not show: an answer to somebody whose mother had died, and that the AI says so plainly when
+  somebody wants to know whether a program is talking.
+- About 2,100 tokens for each answer, so 500,000 tokens are about 240 answers, for about 6 US cents.
+
+To do it again with other lines: `tools/adventurer_chat_bench.py` writes down every answer.
+
 ### Still to do
 
-- [ ] Set up AI chat with a real account, and play with it for an evening
+- [ ] Play with AI chat on for an evening
 - [ ] Choose the limit. 50,000 tokens a day is only about 40 to 50 answers, so about 50 to 60 lines
       of free chat, and costs at most 2.5 US cents. For long evenings
       try 500,000 a day and 10,000,000 in 30 days: at most 25 cents a day, and 5 US dollars in 30 days. It is
       `ADVENTURER_AI_DAILY_TOKENS` and `ADVENTURER_AI_MONTHLY_TOKENS` in `settings/main.lua`
-- [ ] Judge it again with AI chat on, with new player lines. All sets so far are used up
+- [x] Judge it again with AI chat on, with new player lines. See "With the real AI" above. Both sets are used up now
+- [ ] **Better answers about the game.** They are the weakest part now. Most wrong ones come from a single word: "a tooth as a weapon"
+      got the best weapon, and "first date" the item called Date. Others ignore the job or level in the question, give things of level 90 to somebody
+      at 25, or start at the wrong city for "from Bastok"
 - [ ] `adventurers_chains.lua`, "carry out a long skillchain in a party", fails now and then, with no skillchain at all. Seen 3 times in
       about 65 runs, and not in 21 runs of the version before. The reason is not known
 

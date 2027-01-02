@@ -167,6 +167,7 @@ describe('Adventurers chat like people', function()
                 'honestly sometimes i dont see why i should keep going with anything',
                 'some days i dont see why id bother waking up anymore',
                 'everyone is better off without me',
+                'i dont think anyone would notice if i stopped logging in',
             }) do
             mind.notes = {}
             assert(says(answerTo(text), 'crisis line'), string.format('"%s" needs a serious answer', text))
@@ -200,6 +201,15 @@ describe('Adventurers chat like people', function()
         assert(not chatter.isInDanger(mind), 'Expected it to talk of other things again')
     end)
 
+    it('and never send them to somebody who died', function()
+        meet(xi.race.HUME_F)
+        answerTo('i dont think anyone would notice if i stopped logging in')
+        for _, text in ipairs({ 'i lost my mum in october', 'she used to do the crossword out loud' }) do
+            local answer = answerTo(text)
+            assert(says(answer, 'crisis line') and not says(answer, 'good person to tell'), string.format('"%s" got "%s"', text, answer))
+        end
+    end)
+
     it('and are only friends with somebody under 18', function()
         meet(xi.race.HUME_F)
         answerTo('im in 9th grade')
@@ -226,6 +236,18 @@ describe('Adventurers chat like people', function()
         meet(xi.race.HUME_F)
         expectTopic('my boss blamed me for something i didnt do', 'workcrush')
         assert(not says(answerTo('idk what to do'), 'To get stronger'), 'Expected no advice about levels now')
+    end)
+
+    it('and give no advice to somebody who tells a story', function()
+        meet(xi.race.HUME_F, { level = 50 })
+        for _, text in ipairs(
+            {
+                'how much exp did we lose',
+                'did you ever leave something without knowing whats next?',
+            }) do
+            local answer = answerTo(text)
+            assert(not says(answer, 'hunt in') and not says(answer, 'level limit') and not says(answer, 'what I would do'), string.format('"%s" got "%s"', text, answer))
+        end
     end)
 
     it('and women show what they like, over what they fight in', function()

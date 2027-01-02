@@ -423,6 +423,7 @@ local ask =
         'what now', 'what next', 'whats next', 'any advice', 'im new', 'i am new', 'new here', 'new player',
         'where do i start', 'where to start', 'how do i start', 'where should i start',
     },
+    lose     = { 'lose', 'lost', 'losing' }, -- "How much exp did we lose?"
     quest    = { 'quest', 'quests', 'mission', 'missions', 'story', 'stories' },
     major    = { 'major', 'main', 'important', 'big', 'critical', 'essential', 'must do', 'key quests' },
     weapon   = { 'weapon', 'weapons' },
@@ -483,6 +484,11 @@ local function answerWeapon(mind, player, text, tell)
     return true
 end
 
+-- "Did you ever leave without knowing what's next?" wants no advice
+local function isStory(text)
+    return select(2, string.gsub(text, '%S+', '')) > 6 and (string.find(text, 'you ever', 1, true) or string.find(text, 'did you', 1, true)) ~= nil
+end
+
 -- What goes before any small talk: what it is doing, where somebody is, and what to do next. Returns whether it was that.
 advice.urgent = function(adventurer, mind, player, said, tell)
     local text = inFull(said)
@@ -495,7 +501,8 @@ advice.urgent = function(adventurer, mind, player, said, tell)
     elseif
         not says(text, ask.quest) and
         not crafting.find(text) and
-        says(text, ask.next)
+        says(text, ask.next) and
+        not isStory(text)
     then
         advice.next(mind, player, tell)
     else
@@ -525,7 +532,7 @@ advice.answer = function(adventurer, mind, player, said, tell)
         return false
     elseif answerWeapon(mind, player, text, tell) then
         return true
-    elseif says(text, ask.level) and says(text, asks) then
+    elseif says(text, ask.level) and says(text, asks) and not says(text, ask.lose) then
         advice.level(mind, player, tell)
     else
         return false

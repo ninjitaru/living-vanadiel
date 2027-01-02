@@ -204,6 +204,26 @@ class AiChat(unittest.TestCase):
     def test_long_text_is_cut(self):
         self.assertLessEqual(len(ai.plain("word " * 100, 210)), 213)
 
+    def test_never_denies_to_be_a_program(self):
+        for say in (
+            "I'm not a program, Robin, I'm Mirelle.",
+            "I am one of this world, so no bot here.",
+            "Trust me, I'm a real person!",
+        ):
+            self.assertEqual(ai.honest(say), ai.HONEST)
+        for say in (
+            "I am played by a program and not by a person.",
+            "No, the crabs are not that bad.",
+            "I'm not sure. Ask the smith about his machine!",
+        ):
+            self.assertEqual(ai.honest(say), say)
+
+    def test_long_text_ends_with_a_whole_sentence(self):
+        text = "Please tell somebody you trust. " * 10
+        self.assertEqual(
+            ai.plain(text, 100), " ".join(["Please tell somebody you trust."] * 3)
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

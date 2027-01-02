@@ -410,8 +410,47 @@ describe('Adventurers and their friends', function()
             assert(#asked == 1, string.format('Expected one question, got %u', #asked))
         end)
 
+        it('and know what was just explained', function()
+            inWestRonfaure()
+            local asked = pretendAi('chat||0||Half an hour, with good boots.')
+            team()
+            tickFor(6)
+            chat('how do i get to Valkurm Dunes?', partyChat)
+            tickFor(6)
+            chat('my uncle sails to selbina every winter', partyChat)
+            expectAnswer('with good boots')
+            assert(string.find(asked[1], 'You said: [^\n]*La Theine Plateau'), string.format('Expected the way in "%s"', asked[1]))
+            assert(not string.find(asked[1], player:getName(), 1, true), 'Expected no name in the middle of a talk')
+        end)
+
+        it('and never leave a tell or a question without an answer', function()
+            inWestRonfaure()
+            pretendAi('nothing||0||')
+            local mind = AdventurerBody.mindOf(adventurerId)
+            for _, entry in ipairs({ { 'my uncle sails to selbina every winter', true }, { 'does my uncle sail to selbina every winter?', false } }) do
+                mind.lines = {}
+                skip(5)
+                xi.adventurers.onHear(adventurer(), mind, player, entry[1], entry[2])
+                ai.tick()
+                assert(#mind.lines > 0, string.format('Expected an answer to "%s"', entry[1]))
+            end
+        end)
+
+        it('and admit it when they do not know', function()
+            inWestRonfaure()
+            pretendAi('item|Nothing Known By This|0||')
+            local mind = AdventurerBody.mindOf(adventurerId)
+            mind.lines = {}
+            xi.adventurers.onHear(adventurer(), mind, player, 'my uncle sails to selbina every winter', true)
+            ai.tick()
+            local said = mind.lines[1] and mind.lines[1].text or ''
+            assert(string.find(said, 'not sure') or string.find(said, 'not know') or string.find(said, 'do[^ ]* know') or string.find(said, 'never found'), string.format('Got "%s"', said))
+        end)
+
         it('and go on without it', function()
             inWestRonfaure()
+            xi.test.world:setSetting('main.ADVENTURER_AI_DAILY_TOKENS', 50000)
+            xi.test.world:setSetting('main.ADVENTURER_AI_MONTHLY_TOKENS', 1000000)
             team()
             tickFor(6)
             local now   = GetSystemTime()

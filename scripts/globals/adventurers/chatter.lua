@@ -2112,6 +2112,14 @@ end
 -- What to say to somebody in danger after the first answer: the words, and the answers to them. The first that fits counts.
 local inDanger =
 {
+    -- Somebody who died is nobody to tell
+    {
+        patterns('(died|dead|death|funeral|grave|buried|passed away|pass away)', '(lost|miss|missing) (my|our|her|him) *', '(she|he|they) (used to|always|would have)', 'give anything'),
+        {
+            'I am so sorry. Somebody like that leaves a silence that nobody else fills, and there is no date when it has to be over. You should not carry this alone. Is there anyone who would sit with you today, or a crisis line you could call?',
+            'Tell me about them, as much as you like. I am listening. And please let somebody near you know how heavy it has become, or call a crisis line. They know grief, too.',
+        },
+    },
     {
         patterns('(who|how) * (tell|talk|call|ask|trust|even)', 'what (should|do|can) i (do|say|tell)', '(no idea|do not know) (who|how|what)', 'help( me)?$'),
         { 'Anyone you trust: family, a friend, a doctor, a teacher. If that is too hard, a crisis line. You can call or write to them, and you do not have to say your name. Who comes to mind first?' },
