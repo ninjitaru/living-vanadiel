@@ -714,7 +714,7 @@ on 2 January 2027: do not raise their HP and do not lower the bonus because of i
 ## Part 13: some adventurers start with ultimate gear (planned, not built)
 
 **The goal:** a few people in the world already own an ultimate weapon or the best equipment, even when their level is far too low to
-wear it. Most own none.
+wear it. Others own none. Luck decides.
 
 ### The rule
 
@@ -736,6 +736,9 @@ Roll once for **each equipment slot of each adventurer**:
 So nearly every unique one owns something, but only one in five of them the weapon. It will be a little less, because not everybody
 can use a ranged weapon or something in the second hand. 20 of the 34 live in a city, and 14 in the wild. The plan gives
 all 34 the high chance.
+
+**No limit, only luck.** Decided on 2 January 2027. Do not cap how many own something, how many pieces one can have, or how many have
+the same weapon. If somebody rolls a full set, or everybody is lucky, that is fine. The numbers above are only what to expect.
 
 ### How it should work
 
