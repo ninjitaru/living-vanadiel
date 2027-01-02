@@ -14,7 +14,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Fight together, go on own errands, travel between zones (part 3)
 - [x] Revive in place
 - [x] Better gear, fast travel, tips, gifts and farming together (part 4)
-- [ ] Set up the gaming PC (part 1)
+- [x] Set up the gaming PC (part 1). The server ran there on 1 January 2027, with an older version
 - [ ] Check it in the real game on the PC
 - [x] Crafting, quests for gear, spelling mistakes, friends, 150 people (part 5)
 - [x] Catching up on time away, and remembering the player
@@ -28,14 +28,40 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Chat about anything, 113 women and 37 men, and outfits chosen by looks (part 11)
 - [ ] Try AI chat with a real account. Only a pretend one was tested
 
-**Continue here on the PC.** The work stopped on the Mac on 2 January 2027, with everything pushed.
+## Continue here on the PC
 
-1. Stop the server, pull, and **build again**: part 11 changed C++. No database update is needed. Then start the server.
-2. Set up AI chat (part 8, "Set up AI chat"). Most free chat needs it, see part 11.
-3. Play, and tick off the "Try it in the game" lists. Part 11 is the newest.
+The work stopped on the Mac on 2 January 2027, with everything pushed.
 
-All of this works without the game. Nobody has seen it in the real game yet. The
-Windows setup steps come from the LandSandBoat guides and have not been tried on the PC.
+**1. Update.** Stop the server first. Part 11 changed C++, so it needs a new build. In PowerShell, in the `living-vanadiel` folder:
+
+```ps
+git pull
+py -3 .\tools\build.py
+py -3 .\tools\dbtool.py update
+```
+
+Part 11 itself changes nothing in the database. The last line is for what came before it, and does no harm when there is nothing to do.
+Then start the server as always. Your own `settings/main.lua` keeps its old values: compare it with `settings/default/main.lua`.
+
+**2. Set up AI chat** (part 8, "Set up AI chat"), and choose the limit (part 11, "Still to do"). Most free chat needs it.
+
+**3. Play**, and go through the "Try it in the game" lists. Start with part 11. Nobody has checked any of this in the real game yet.
+
+**Good to know**
+
+- These tests fail now and then, or always, and are no reason to stop:
+
+| Test | Why |
+|---|---|
+| `roe_resets.lua`, "clears daily records at JST midnight" | Failed in every run on 2 January, also without part 11. Not looked into |
+| `pathfind_region_tests.cpp`, line 211 | A random test of LandSandBoat. Run it again |
+| `adventurers_chains.lua`, "carry out a long skillchain in a party" | Rare, see part 11 |
+| `adventurers_plays.lua`, "as BRD, and put a second monster to sleep" | Once, then passed 4 of 4 times. Maybe the monster resisted |
+
+- The PC could not push to GitHub the last time it tried. Sign in there with your own account before you change code.
+- An open idea that needs your decision: on this server no ultimate weapon can be finished up to item level 119, and mythic,
+  aeonic, ergon and prime weapons can not be built at all (see Talking in design.md). We could add a way that works alone, with a
+  row in [not-the-real-game.md](not-the-real-game.md).
 
 ## Part 1: set up the gaming PC
 
@@ -377,7 +403,9 @@ Optional. Without it they use their written lines. It costs money: at most 2.5 U
 
 1. `py -3 -m pip install -r tools\requirements-ai.txt`
 2. Install the `ant` program from `https://github.com/anthropics/anthropic-cli/releases`, then run `ant auth login`. It needs a
-   Claude Console account with credit. Setting `ANTHROPIC_API_KEY` works too. Never put a key into a file of this project.
+   Claude Console account with credit, which is separate from a claude.ai plan. Setting `ANTHROPIC_API_KEY` works too. Never put a
+   key into a file of this project: it is public. If Claude Code says that its own `/login` is expiring or has ended, run `/login`
+   before going on, or it can switch to this sign-in without asking, and bill your Console account for it.
 3. Start the server, then `py -3 tools\adventurer_ai.py` in a second window.
 4. Say something unusual to an adventurer, then type `!aibudget`.
 
@@ -664,7 +692,6 @@ Stop the server first. Avoid updating halfway through a milestone.
 
 Open Claude Code in the `living-vanadiel` folder and say:
 
-> Read docs/living-adventurers/next-steps.md and design.md, then help me continue from the first
-> unticked item.
+> Read docs/living-adventurers/next-steps.md and design.md, then help me with "Continue here on the PC".
 
 Tick items off here as you finish them.
