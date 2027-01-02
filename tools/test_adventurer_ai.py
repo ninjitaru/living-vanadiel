@@ -19,6 +19,7 @@ TABLES = ("adventurer_chat", "adventurer_ai_usage", "adventurer_ai_state")
 GOOD = {
     "route": "chat",
     "about": "",
+    "details": "",
     "say": "Well met, friend\u2019s friend! \u2728",
     "feeling": 1,
     "remember": "likes | fishing",
@@ -135,7 +136,9 @@ class AiChat(unittest.TestCase):
         return tuple(int(x) for x in self.cur.fetchone())
 
     def test_answers_and_counts(self):
-        self.assertEqual(self.ask(), "chat||1|likes fishing|Well met, friend's friend!")
+        self.assertEqual(
+            self.ask(), "chat|||1|likes fishing|Well met, friend's friend!"
+        )
         self.assertEqual(self.usage(), (1, 500, 40, 0))
         self.assertEqual(PretendApi.asked[0]["max_tokens"], 200)
         self.assertEqual(PretendApi.asked[0]["thinking"], {"type": "disabled"})
@@ -176,12 +179,13 @@ class AiChat(unittest.TestCase):
         PretendApi.reply = {
             "route": "place",
             "about": "Lower Jeuno",
+            "details": "",
             "say": "No idea!",
             "feeling": 0,
             "remember": "",
         }
-        self.assertEqual(self.ask(), "place|Lower Jeuno|0||")
-        self.assertEqual(self.ask(), "place|Lower Jeuno|0||")
+        self.assertEqual(self.ask(), "place|Lower Jeuno||0||")
+        self.assertEqual(self.ask(), "place|Lower Jeuno||0||")
         self.assertEqual(len(PretendApi.asked), 1)
         self.cur.execute("SELECT kind, calls FROM adventurer_ai_usage")
         self.assertEqual(self.cur.fetchall(), [("sorted", 1)])

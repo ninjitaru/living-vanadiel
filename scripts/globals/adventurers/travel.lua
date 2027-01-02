@@ -11,6 +11,7 @@ require('scripts/globals/teleports')
 -----------------------------------
 local survival = require('scripts/globals/teleports/survival_guide_map')
 local walks    = require('scripts/globals/adventurers/walks')
+local learned  = require('scripts/globals/adventurers/learned')
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
@@ -626,8 +627,12 @@ local function walkTo(node, exit)
     return away(node.pos, exit.start)
 end
 
+-- How much longer a way round may take, in seconds
+local detourTime = 1800
+
 -- mode.basic:      only zone lines and ships, whoever asks
 -- mode.everything: as if every crystal, book, pass and license were unlocked. Locked doors stay locked.
+-- mode.careful:    a level: rather a long way round than past monsters that are too strong for it
 -- mode.anyDoor:    also through locked doors, to find out what someone is missing
 -- Returns { legs, seconds, gil }, or nil if there is no way there
 travel.plan = function(traveller, from, pos, to, mode)
@@ -663,6 +668,10 @@ travel.plan = function(traveller, from, pos, to, mode)
         local cost    = walk / speed + link.seconds + zoneChange
         local seconds = node.seconds + cost
         local weight  = node.weight + cost + (link.locked or 0) * unlockTime
+        if mode.careful and link.to ~= to and (learned.danger[link.to] or 0) > mode.careful + 10 then
+            weight = weight + detourTime
+        end
+
         local gil     = node.gil + (link.gil or 0)
         if gil <= purse then
             add({ zone = link.to, pos = link.arrival, seconds = seconds, weight = weight, gil = gil, rides = rides, previous = node, link = link, cost = cost, lock = lock })
@@ -769,6 +778,21 @@ end
 travel.minutes = function(trip)
     local minutes = math.max(1, math.ceil(trip.seconds / 60))
     return string.format('%u minute%s', minutes, minutes == 1 and '' or 's')
+end
+
+-- A place in a zone to begin from, or nil
+travel.spotIn = function(zone)
+    if not pointsByZone then
+        loadPoints()
+    end
+
+    local here = pointsByZone[zone] and pointsByZone[zone][1]
+    if here then
+        return { here.point.dest[1], here.point.dest[2], here.point.dest[3] }
+    end
+
+    local exit = exitsOf(zone)[1]
+    return exit and { exit.arrival[1], exit.arrival[2], exit.arrival[3] }
 end
 
 -- What someone still needs to get into a zone, or nil if no door is in the way

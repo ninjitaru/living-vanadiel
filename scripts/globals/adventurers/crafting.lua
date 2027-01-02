@@ -192,14 +192,33 @@ crafting.describeNeeds = function(recipe)
     return crafting.listItems(list)
 end
 
-local function costOf(someone, recipe)
+-- Where nobody gets to at a low level: Aht Urhgan, Tavnazia, Adoulin, and the towns behind the jungle and the desert
+local isFar = { [26] = true, [48] = true, [50] = true, [53] = true, [247] = true, [250] = true, [252] = true, [256] = true, [257] = true }
+
+-- The first way to get something that they can use at their level
+crafting.wayFor = function(someone, itemId)
+    local ways = gear.ways(someone, itemId)
+    for _, way in ipairs(ways) do
+        if someone:getMainLvl() >= 50 or not isFar[way.zone] then
+            return way
+        end
+    end
+
+    return ways[1]
+end
+
+local function costOf(someone, recipe, near)
     local cost  = 0
     local hunts = 0
     for itemId, count in pairs(recipe.needs) do
         local cheapest
         local dropped
         for _, way in ipairs(gear.ways(someone, itemId)) do
-            if way.price and (not cheapest or way.price < cheapest) then
+            if
+                way.price and
+                (not near or not isFar[way.zone]) and
+                (not cheapest or way.price < cheapest)
+            then
                 cheapest = way.price
             end
 
@@ -218,7 +237,7 @@ local function costOf(someone, recipe)
 end
 
 -- What to make to get better at a craft: a bit harder than their skill, cheap and easy to get. success is whether they
--- must be able to do it reliably. crystals limits it to what they carry.
+-- must be able to do it reliably. crystals limits it to what they carry. near leaves out shops far away.
 crafting.lesson = function(someone, craft, options)
     if not byCraft then
         load()
@@ -235,7 +254,7 @@ crafting.lesson = function(someone, craft, options)
             crafting.canMake(someone, recipe) and
             (not options.crystals or someone:hasItem(recipe.crystal))
         then
-            local cost, hunts = costOf(someone, recipe)
+            local cost, hunts = costOf(someone, recipe, options.near)
             if cost and cost <= options.purse and hunts <= options.hunts then
                 -- Harder ones teach more, up to a point
                 local value = (gap > 0 and 2 + gap or 1) / (50 + cost)

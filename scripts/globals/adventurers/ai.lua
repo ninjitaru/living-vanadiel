@@ -182,7 +182,8 @@ ai.ask = function(who, player, bond, text, tell, fallback)
     return true
 end
 
--- How a player would have to ask for it, so that the written lines understand. %s is the name of a place or a thing.
+-- How a player would have to ask for it, so that the written lines understand. %s is the name of a place or a thing. The job,
+-- the level or the starting place come after it.
 local questions =
 {
     weapon   = 'best weapon',
@@ -193,11 +194,13 @@ local questions =
     item     = 'where to get %s',
     make     = 'make %s',
     quest    = 'quest %s',
-    gear     = 'gear',
+    gear     = 'what gear',
     craft    = 'craft %s',
     chain    = 'skillchain',
     farm     = 'farm',
     food     = 'best food for a fight',
+    explain  = 'explain %s',
+    ability  = 'what level is %s',
     join     = 'join me',
     go_on    = 'continue',
     recall   = 'remember',
@@ -205,16 +208,54 @@ local questions =
     no       = 'no',
 }
 
--- These need a name that the written lines know. Without one, small talk about it would miss the point.
-local needsName = set{ 'place', 'item', 'make', 'quest', 'craft' }
+-- These want facts. Without any, small talk about it would miss the point.
+local needsFacts = set{ 'weapon', 'level', 'place', 'item', 'make', 'quest', 'gear', 'craft', 'chain', 'farm', 'explain', 'ability' }
+
+-- These are easily meant for something in real life
+local notForLife = set{ 'weapon', 'level', 'make', 'quest', 'gear', 'craft', 'chain' }
+
+-- The route is a guess of the AI, and what it is about says more: the scroll "Warp" is no place. Returns route, details.
+local function sortAgain(route, about, details)
+    if route == 'explain' or xi.adventurers.knowledge.byKey(about) then
+        return 'explain', ''
+    elseif route == 'advice' then
+        return route, ''
+    elseif not needsFacts[route] or about == '' then
+        return route, details
+    elseif route == 'ability' or route == 'quest' or route == 'item' or route == 'make' then
+        return route, '' -- The name is enough, and more words would hide it
+    elseif route == 'gear' and not xi.adventurers.talk.slotIn(about) and xi.adventurers.gear.findItem(about) then
+        return 'item', ''
+    elseif route == 'craft' then
+        return route, string.match(details, '%d+') or '' -- Their skill
+    elseif route == 'place' and not xi.adventurers.travel.findZone(about) then
+        if xi.adventurers.crafting.find(about) then
+            return 'craft', ''
+        elseif xi.adventurers.gear.findItem(about) then
+            return 'item', ''
+        end
+    end
+
+    return route, details
+end
 
 -- Puts it to the written lines again, this time in words they know
-local function askInOtherWords(question, route, about)
+local function askInOtherWords(question, route, about, details)
     local player     = GetPlayerByID(question.player)
     local adventurer = GetPlayerByID(question.who.id)
     local mind       = AdventurerBody.mindOf(question.who.id)
-    local text       = string.lower(string.format(questions[route], about))
-    local sorted     = { asked = question.text, needsName = needsName[route] }
+    route, details   = sortAgain(route, about, details)
+    if route == 'weapon' or route == 'gear' then
+        details = string.format('%s %s', about, details) -- "axe", or "legs"
+    end
+
+    local text       = string.lower(string.format(questions[route], about) .. (details ~= '' and ' ' .. details or ''))
+    local sorted     = { asked = question.text, needsFacts = needsFacts[route] }
+    if notForLife[route] and xi.adventurers.question.isLife(question.text) then
+        text   = question.text -- "My boss gave me a quest today" is no quest
+        sorted = { asked = question.text }
+    end
+
     if player and adventurer and mind then
         xi.adventurers.onHear(adventurer, mind, player, text, question.tell ~= nil, sorted)
     elseif player and question.tell then
@@ -239,7 +280,7 @@ local function take(answer)
     end
 
     ai.waiting[answer.playerId] = nil
-    local route, about, feeling, fact, text = string.match(answer.answer, '^([%a_]+)|([^|]*)|(%-?%d)|([^|]*)|(.*)$')
+    local route, about, details, feeling, fact, text = string.match(answer.answer, '^([%a_]+)|([^|]*)|([^|]*)|(%-?%d)|([^|]*)|(.*)$')
     if not route then
         ai.usage = nil -- Maybe the budget ran out, so look at it again
         reply(question, question.fallback or notHeard)
@@ -266,7 +307,7 @@ local function take(answer)
     end
 
     if questions[route] then
-        askInOtherWords(question, route, about)
+        askInOtherWords(question, route, about, details)
     elseif route == 'chat' then
         reply(question, text)
     elseif question.tell or string.find(question.text, '?', 1, true) then

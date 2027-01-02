@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes scripts/globals/adventurers/gear_sources.lua: every known way to get each piece of equipment, and everything
-that recipes, quests and chests ask for. Also writes recipes.lua next to it.
+else that can be found or bought. Also writes recipes.lua next to it.
 
 Reads monster drops, monsters that have to be called, shops, guilds, quests, battlefields, chests, abjurations, fishing,
 gathering and recipes. Run it again after any of those change:
@@ -27,6 +27,9 @@ MAX_BATTLES = 2
 MAX_CHESTS = 3
 MAX_CASKETS = 3
 MAX_CALLED = 2
+
+# The cities, Jeuno, Selbina and Mhaura
+NEAR = {230, 231, 232, 234, 235, 236, 237, 238, 239, 240, 241, 243, 244, 245, 246, 248, 249}
 
 # The sparks shop: the same in every nation. Its pages of equipment are 3 to 10.
 SPARKS_SHOPS = [("southern_san_doria", "Rolandienne"), ("bastok_markets", "Isakoth"), ("windurst_woods", "Fhelm_Jobeizat")]
@@ -119,10 +122,9 @@ class Sources:
             if entry:
                 self.wanted.add(self.items[entry.group(1)])
         self.wanted.update(quest_item for quest_item in self.quest_items() if quest_item != 65535)
-        self.names = {}
-        for row in rows("sql/item_basic.sql", "item_basic"):
-            if int(row[0]) in self.wanted:
-                self.names[row[2]] = int(row[0])
+        # Players ask for anything else as well
+        self.names = {row[2]: int(row[0]) for row in rows("sql/item_basic.sql", "item_basic") if 0 < int(row[0]) < 65535}
+        self.wanted.update(self.names.values())
 
         self.rates = {
             name: int(value) / 10
@@ -604,7 +606,7 @@ class Sources:
         lines = [
             "-----------------------------------",
             "-- Written by tools/build_gear_sources.py. Do not edit.",
-            "-- Every known way to get each piece of equipment, and what recipes, quests and chests ask for.",
+            "-- Every known way to get each piece of equipment, and everything else that can be found or bought.",
             "-----------------------------------",
             "-- drop:  { zone, monster, name in the zone data, lowest level, highest level, chance in percent, notorious, whether it is one of escha_hunts.lua }",
             "-- shop:  { price, zone, npc, x, y, z }",
@@ -646,7 +648,12 @@ class Sources:
                 parts.append(f"drops = {{ {', '.join(drops)} }}")
 
             shops = []
-            for price, zone, npc, position in sorted({shop[1:3]: shop for shop in ways["shops"]}.values(), key=lambda shop: shop[:3])[:MAX_SHOPS]:
+            sold = sorted({shop[1:3]: shop for shop in ways["shops"]}.values(), key=lambda shop: shop[:3])
+            # Always one that a beginner gets to
+            near = [shop for shop in sold[MAX_SHOPS:] if shop[1] in NEAR]
+            if near and not any(shop[1] in NEAR for shop in sold[:MAX_SHOPS]):
+                sold.insert(MAX_SHOPS - 1, near[0])
+            for price, zone, npc, position in sold[:MAX_SHOPS]:
                 place = ", ".join(number(value) for value in position[:3])
                 shops.append(f"{{ {price}, {zone}, {lua_string(npc)}, {place} }}")
             if shops:

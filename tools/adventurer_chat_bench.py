@@ -5,6 +5,7 @@ Plays talks with adventurers through the real server code and writes down what t
     python tools/adventurer_chat_bench.py talks.json out.json --ai     # with the real AI, costs tokens
 
 talks.json: [{"id": "A01", "where": "party" or "tell", "lines": ["what the player says", ...]}, ...]
+With "job": "THF", "level": 25 and "zone": "BASTOK_MARKETS" the player is that.
 Give --databases a list of test databases to run several at once. Never use the one of a real server.
 """
 
@@ -92,7 +93,8 @@ def main():
         with open(folder + "/talks.txt", "w", encoding="ascii", newline="\n") as file:
             for talk in talks:
                 for line in talk["lines"]:
-                    file.write(f"{talk['id']}\t{talk['where']}\t{line}\n")
+                    player = f"{talk.get('job', '-')} {talk.get('level', '-')} {talk.get('zone', '-')}"
+                    file.write(f"{talk['id']}\t{talk['where']}\t{player}\t{line}\n")
 
         budget, done = Counter(args.limit), threading.Event()
         helper = threading.Thread(
@@ -167,7 +169,12 @@ def main():
                         "player",
                         "answer",
                     )
-                    result.append(dict(zip(keys, parts), where=talk["where"]))
+                    about = {
+                        key: talk[key]
+                        for key in ("where", "job", "level", "zone")
+                        if key in talk
+                    }
+                    result.append(dict(zip(keys, parts), **about))
 
     with open(args.out, "w", encoding="utf-8") as file:
         json.dump(result, file, indent=1)

@@ -87,7 +87,8 @@ weird well went were wet when which while white whole whose why wife win wind wi
 wish within without woman wonder word words work worked working world worry worse worst worth write
 wrong year years yell yellow yes yesterday yet young yourself train twice ways takes taken making
 boxes standing neighbours seat meal wheel heal real beat bear boat coat boot root hair fair
-pair
+pair shops sells selling buys buying prices price date letter bow pie egg map key bag flute horn harp tea milk bread butter cake apple banana orange onion potato rice salt sugar
+honey cheese cookie cookies fish stone iron rose lily card cards dice doll lamp desk bench pot carpet mirror clock
 ]], '%a+') do
     realWords[word] = true
 end
@@ -159,6 +160,11 @@ words.learn = function(text)
     for word in string.gmatch(string.lower(text), '%a+') do
         realWords[word] = true
     end
+end
+
+-- Whether it is a word like any other, and not only a name
+words.isOrdinary = function(word)
+    return realWords[word] == true or filler[word] == true
 end
 
 -- Only small letters, digits and single spaces

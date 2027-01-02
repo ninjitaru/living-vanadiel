@@ -238,7 +238,7 @@ describe('Adventurers and the strong monsters of Escha', function()
             [xi.item.INGOT_OF_BEFOULED_SILVER    ] = 'That takes Purple Abyssite.',
             [xi.item.HANDFUL_OF_DRAGON_SCALES    ] = 'Trade this to the ??? there: Honey Wine.',
             [2497                                ] = 'Tattered Hippogryph Wing, Cracked Wivre Horn, Mucid Ahriman Eyeball.',
-            [xi.item.ORMOLU_INGOT                ] = 'Byakko, one of the strong monsters in Escha Ruaun, drops it about 1 time in 7.',
+            [xi.item.ORMOLU_INGOT                ] = 'Byakko, one of the strong monsters in Escha Ruaun, drops it about 1 time in 2.',
             [xi.item.FREYAS_TEAR                 ] = 'Trade this to the ??? there: Romaeve Spring Water. Beat what comes first, 2 times, and it follows.',
             [xi.item.CHUNK_OF_KUNWU_ORE          ] = 'the battle "Ouryu Cometh" in Riverne Site A01 (up to 18 people), almost every time. Trade a Cloud Evoker to get in. That one is a reward of "Brothers" in Bearclaw Pinnacle',
             [xi.item.CHUNK_OF_DURIUM_ORE         ] = 'Monsters in Abyssea La Theine sometimes leave a gold chest behind',

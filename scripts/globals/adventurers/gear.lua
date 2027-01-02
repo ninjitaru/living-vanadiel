@@ -8,6 +8,7 @@ require('scripts/globals/adventurers/travel')
 require('scripts/globals/adventurers/words')
 require('scripts/globals/chain_bonus')
 -----------------------------------
+local learned  = require('scripts/globals/adventurers/learned')
 local sources  = require('scripts/globals/adventurers/gear_sources')
 local steps    = require('scripts/globals/adventurers/quest_steps')
 local supplies = xi.adventurers.supplies
@@ -365,6 +366,11 @@ local function addHighest(ways, source, isMaterial)
     end
 end
 
+-- What a monster really drops here, from the chance in its list: see AdjustDropRate in charutils.cpp
+local function dropChance(listed)
+    return math.min(100, math.max(listed * xi.settings.map.DROP_RATE_MULTIPLIER, xi.settings.map.DROP_RATE_MINIMUM))
+end
+
 -- What takes a tool, a rod or something to call a monster with. They tell about these, but do not do them alone.
 local function addErrands(ways, source, level)
     for _, spot in ipairs(source.fishing or {}) do
@@ -378,7 +384,7 @@ local function addErrands(ways, source, level)
     for _, monster in ipairs(source.called or {}) do
         -- A whole party goes after these
         if monster[3] <= level + 15 then
-            table.insert(ways, { kind = 'call', zone = monster[1], monster = monster[2], chance = monster[4], trades = monster[5], passes = monster[6], after = monster[7] })
+            table.insert(ways, { kind = 'call', zone = monster[1], monster = monster[2], chance = dropChance(monster[4]), trades = monster[5], passes = monster[6], after = monster[7] })
         end
     end
 end
@@ -417,7 +423,7 @@ gear.ways = function(someone, itemId, level)
             drop[4] <= highest and
             AdventurerAtlas.isWild(drop[1])
         then
-            table.insert(ways, { kind = 'drop', zone = drop[1], monster = drop[2], name = drop[3], lowest = drop[4], highest = drop[5], chance = drop[6], notorious = notorious, hunt = isHunt })
+            table.insert(ways, { kind = 'drop', zone = drop[1], monster = drop[2], name = drop[3], lowest = drop[4], highest = drop[5], chance = dropChance(drop[6]), listed = drop[6], notorious = notorious, hunt = isHunt })
         end
     end
 
@@ -471,9 +477,16 @@ gear.itemName = function(itemId)
     return (string.gsub(string.gsub(name, '^%l', string.upper), ' %l', string.upper))
 end
 
--- "a Dagger", "an Ash Lumber"
+local isPair = bit.bor(bit.lshift(1, xi.slot.HANDS), bit.lshift(1, xi.slot.LEGS), bit.lshift(1, xi.slot.FEET))
+
+-- "a Dagger", "an Ash Lumber", "a pair of Leather Gloves"
 gear.oneOf = function(itemId)
     local name = gear.itemName(itemId)
+    local info = infoOf(itemId)
+    if info and bit.band(info.slots, isPair) ~= 0 and string.find(name, '[^s]s$') then
+        return string.format('a pair of %s', name)
+    end
+
     return string.format('%s %s', string.find(name, '^[AEIOU]') and 'an' or 'a', name)
 end
 
@@ -495,6 +508,8 @@ local function oddsOf(chance)
 
     return string.format('about 1 time in %u', math.max(2, math.floor(100 / chance + 0.5)))
 end
+
+gear.oddsOf = oddsOf
 
 local function describeBattle(way, zone)
     local limit = way.limit > 0 and string.format('level limit %u, ', way.limit) or ''
@@ -732,13 +747,18 @@ gear.canShow = function(someone, itemId)
     return false
 end
 
--- The best weapons for someone's job at any level, whatever they have now: { item, slot, score, ways }. For those who shoot it
+-- The best weapons for someone's job at any level, whatever they have now: { item, slot, score, ways }. weaponSkill: only this
+-- kind, or nil. For those who shoot it
 -- is what they shoot with, once there is something.
-gear.bestWeapons = function(someone, level, count, wanted)
+gear.bestWeapons = function(someone, level, count, wanted, weaponSkill)
     local slot  = wanted or (jobs[someone:getMainJob()][1] == 'archer' and xi.slot.RANGED) or xi.slot.MAIN
     local found = {}
     for _, itemId in ipairs(candidatesFor(someone, slot)) do
-        if infoOf(itemId).level <= level and someone:canEquipItem(itemId, false) then
+        if
+            infoOf(itemId).level <= level and
+            (not weaponSkill or infoOf(itemId).skill == weaponSkill) and
+            someone:canEquipItem(itemId, false)
+        then
             table.insert(found, { item = itemId, slot = slot, score = gear.score(someone, itemId, slot) })
         end
     end
@@ -769,7 +789,7 @@ gear.bestWeapons = function(someone, level, count, wanted)
         end
     end
 
-    if #reachable == 0 and slot == xi.slot.RANGED then
+    if #reachable == 0 and slot == xi.slot.RANGED and not weaponSkill then
         return gear.bestWeapons(someone, level, count, xi.slot.MAIN)
     end
 
@@ -1065,10 +1085,10 @@ gear.effort = function(adventurer, way)
     elseif
         way.kind == 'drop' and
         not way.notorious and
-        way.chance >= 1 and
+        way.listed >= 1 and
         way.highest <= adventurer:getMainLvl() + 1
     then
-        return 5 + 100 / way.chance
+        return 5 + 100 / way.listed
     end
 end
 
@@ -1215,12 +1235,21 @@ end
 
 local itemIndex
 
+-- What makes a question for a thing out of a word like any other
+local askGet = { 'get', 'find', 'buy', 'sell', 'sells', 'sold', 'drop', 'drops', 'farm', 'make', 'craft', 'recipe', 'catch', 'way to' }
+
 -- The item somebody mentions and how sure that is, see words.find
 gear.findItem = function(text)
     if not itemIndex then
         local names = {}
         for itemId, _ in pairs(sources) do
             table.insert(names, { gear.itemName(itemId), itemId })
+        end
+
+        for _, entry in ipairs(learned.short) do
+            if sources[entry[2]] then
+                table.insert(names, entry)
+            end
         end
 
         -- Some items share a name, and pairs has no fixed order. The one people wear comes first.
@@ -1237,7 +1266,56 @@ gear.findItem = function(text)
         itemIndex = words.index(names)
     end
 
-    return words.find(text, itemIndex)
+    -- "Where would you take someone on a first date" is not about the fruit, and "i need to sleep" not about the spell
+    local item, sure, name = words.find(text, itemIndex)
+    local isCommon         = name and not string.find(name, ' ', 1, true) and words.isOrdinary(string.lower(name))
+    if isCommon and not words.says(text, askGet) then
+        return nil
+    end
+
+    return item, sure, name
+end
+
+-- Monsters with a name of their own, and what they drop
+local monsterIndex
+
+-- { shown, zone, level, items = { { item, chance } } } of the one that a text names, or nil
+gear.findMonster = function(text)
+    if not monsterIndex then
+        local byName = {}
+        local names  = {}
+        for itemId, source in pairs(sources) do
+            for _, drop in ipairs(source.drops or {}) do
+                local key = string.format('%s %u', drop[2], drop[1])
+                if drop[7] and not drop[8] and not byName[key] then
+                    byName[key] = { shown = drop[2], zone = drop[1], level = drop[5], items = {} }
+                    table.insert(names, { string.gsub(drop[2], '_', ' '), byName[key] })
+                end
+
+                if byName[key] then
+                    table.insert(byName[key].items, { item = itemId, chance = dropChance(drop[6]) })
+                end
+            end
+        end
+
+        for _, monster in pairs(byName) do
+            -- What one can wear first
+            table.sort(monster.items, function(a, b)
+                local first  = infoOf(a.item) and 0 or 1
+                local second = infoOf(b.item) and 0 or 1
+                return first == second and a.item < b.item or first < second
+            end)
+        end
+
+        table.sort(names, function(a, b)
+            return a[1] == b[1] and a[2].zone < b[2].zone or a[1] < b[1]
+        end)
+
+        monsterIndex = words.index(names)
+    end
+
+    local found, sure = words.find(text, monsterIndex)
+    return sure and sure ~= 'guess' and found or nil
 end
 
 -- Every quest that gives equipment, to find one by its title

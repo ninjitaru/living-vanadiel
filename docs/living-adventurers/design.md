@@ -584,7 +584,8 @@ Written lines come first, and an AI model only gets what is left. The cheapest w
 
 - **One call for both.** A separate model for sorting would have to read the message first, and the chat model would read it
   again. It would also need a second account and a second budget.
-- **The facts come from the game.** The model never explains a quest or an item. It can only pick from a list of routes.
+- **The facts come from the game.** The model never explains a quest or an item. It can only pick from a list of routes, and
+  pass on the job, the level or the place from the question.
 - **Nobody waits for it.** `tools/adventurer_ai.py` is a separate program. They talk through a table in the database. After 12
   seconds they use a written line.
 - **The budget is fixed:** 50,000 tokens a day and 1,000,000 in any 30 days. When it is used up, they use written lines until

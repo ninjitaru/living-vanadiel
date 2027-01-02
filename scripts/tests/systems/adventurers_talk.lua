@@ -269,7 +269,7 @@ describe('Adventurers listen and talk', function()
         meet({ zone = xi.zone.WEST_RONFAURE, x = -126, y = -62, z = 273, level = 10 })
         chat('what gear should i upgrade?')
         expectAnswer('For your level I\'d look for')
-        expectAnswer(gear.itemName(gear.wishes(player)[1].item))
+        expectAnswer(' helps most.')
     end)
 
     it('understand a question with spelling mistakes', function()

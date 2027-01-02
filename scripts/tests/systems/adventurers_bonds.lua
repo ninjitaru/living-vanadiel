@@ -375,7 +375,7 @@ describe('Adventurers and their friends', function()
     describe('ask the AI', function()
         it('only for what no written line covers', function()
             inWestRonfaure()
-            local asked = pretendAi('chat||1|likes fishing|The sea is calm today.')
+            local asked = pretendAi('chat|||1|likes fishing|The sea is calm today.')
             team()
             tickFor(6)
             chat('thanks', partyChat)
@@ -394,7 +394,7 @@ describe('Adventurers and their friends', function()
 
         it('and look up the facts themselves', function()
             inWestRonfaure()
-            local asked = pretendAi('place|Valkurm Dunes|0||')
+            local asked = pretendAi('place|Valkurm Dunes||0||')
             team()
             chat('my uncle sits at that beach with the crabs, bring us', partyChat)
             expectAnswer('walk through La Theine Plateau to Valkurm Dunes')
@@ -403,7 +403,7 @@ describe('Adventurers and their friends', function()
 
         it('once at most when it does not help', function()
             inWestRonfaure()
-            local asked = pretendAi('quest|Nothing Known By This|0||')
+            local asked = pretendAi('quest|Nothing Known By This||0||')
             team()
             chat('my uncle sails to selbina every winter', partyChat)
             tickFor(10)
@@ -412,7 +412,7 @@ describe('Adventurers and their friends', function()
 
         it('and know what was just explained', function()
             inWestRonfaure()
-            local asked = pretendAi('chat||0||Half an hour, with good boots.')
+            local asked = pretendAi('chat|||0||Half an hour, with good boots.')
             team()
             tickFor(6)
             chat('how do i get to Valkurm Dunes?', partyChat)
@@ -425,7 +425,7 @@ describe('Adventurers and their friends', function()
 
         it('and never leave a tell or a question without an answer', function()
             inWestRonfaure()
-            pretendAi('nothing||0||')
+            pretendAi('nothing|||0||')
             local mind = AdventurerBody.mindOf(adventurerId)
             for _, entry in ipairs({ { 'my uncle sails to selbina every winter', true }, { 'does my uncle sail to selbina every winter?', false } }) do
                 mind.lines = {}
@@ -436,9 +436,32 @@ describe('Adventurers and their friends', function()
             end
         end)
 
+        it('and make the best of what it sorts out', function()
+            inWestRonfaure()
+            local mind = AdventurerBody.mindOf(adventurerId)
+            for _, entry in ipairs(
+                {
+                    { 'place|warp scroll||0||', 'zzz where is that thing', 'learn Warp at level 17' },
+                    { 'explain|chocobo license|can I rent one|0||', 'zzz and can one rent it', 'Brutus' },
+                    { 'weapon|axe|for war at level 18|0||', 'zzz and which of those', 'The best axe for a Warrior of level 18' },
+                    { 'quest|stapler||0||', 'my boss wants me to find the stapler', '' },
+                })
+            do
+                pretendAi(entry[1])
+                mind.lines = {}
+                skip(5)
+                xi.adventurers.onHear(adventurer(), mind, player, entry[2], true)
+                ai.tick()
+                local said = mind.lines[1] and mind.lines[1].text or ''
+                assert(said ~= '', string.format('Expected an answer to "%s"', entry[2]))
+                assert(not string.find(said, 'reward for the quest', 1, true), said)
+                assert(not entry[3] or string.find(said, entry[3], 1, true), string.format('Expected "%s", got "%s"', entry[3] or '', said))
+            end
+        end)
+
         it('and admit it when they do not know', function()
             inWestRonfaure()
-            pretendAi('item|Nothing Known By This|0||')
+            pretendAi('item|Nothing Known By This||0||')
             local mind = AdventurerBody.mindOf(adventurerId)
             mind.lines = {}
             xi.adventurers.onHear(adventurer(), mind, player, 'my uncle sails to selbina every winter', true)

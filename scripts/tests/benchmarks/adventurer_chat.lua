@@ -6,7 +6,8 @@
 -- tools/adventurer_chat_bench.py runs it, with or without the real AI, and writes down every answer so that somebody can
 -- judge them.
 --
---   XI_CHAT_DIR    folder with talks.txt: per line an id, "party" or "tell", and what the player says, all split by tabs
+--   XI_CHAT_DIR    folder with talks.txt: per line an id, "party" or "tell", "THF 25 BASTOK_MARKETS" for the player ("- - -" for
+--                  anybody), and what they say, all split by tabs
 --   XI_CHAT_PART   "2/5" = only every fifth talk, beginning with the second
 --   XI_CHAT_AI     1 = the AI is there. Its questions and answers go through files in the folder
 -- -----------------------------------------------------------------------------
@@ -45,9 +46,9 @@ local somebody =
 
 local talks, byId = {}, {}
 for line in io.lines(folder .. '/talks.txt') do
-    local id, where, text = string.match(line, '^([^\t]+)\t([^\t]+)\t([^\r]+)')
+    local id, where, job, level, zone, text = string.match(line, '^([^\t]+)\t([^\t]+)\t(%S+) (%S+) (%S+)\t([^\r]+)')
     if id and not byId[id] then
-        byId[id] = { id = id, where = where, lines = {} }
+        byId[id] = { id = id, where = where, job = xi.job[job], level = tonumber(level), zone = xi.zone[zone], lines = {} }
         table.insert(talks, byId[id])
     end
 
@@ -84,6 +85,8 @@ describe('What adventurers answer', function()
         if (index - 1) % tonumber(parts) == tonumber(part) - 1 then
             it(talk.id, function()
                 local who    = somebody[(index - 1) % #somebody + 1]
+                local zone   = talk.zone or who.zone
+                local spot   = talk.zone and xi.adventurers.travel.spotIn(zone) or { 0, 0, 0 }
                 adventurerId = CreateAdventurer(
                     {
                         name        = who.name,
@@ -96,16 +99,16 @@ describe('What adventurers answer', function()
                         curiosity   = 0,
                         patience    = 100,
                         sociability = who.sociability,
-                        zone        = who.zone,
-                        x           = 0,
-                        y           = 0,
-                        z           = 0,
+                        zone        = zone,
+                        x           = spot[1],
+                        y           = spot[2],
+                        z           = spot[3],
                     })
                 assert(adventurerId > 0, 'Expected the adventurer to be created')
                 xi.adventurers.persona.forget()
 
-                local player = xi.test.world:spawnPlayer({ zone = who.zone, job = xi.job.RDM, level = who.level })
-                player:setPos(0, 0, 0, 0)
+                local player = xi.test.world:spawnPlayer({ zone = zone, job = talk.job or xi.job.RDM, level = talk.level or who.level })
+                player:setPos(unpack(spot))
                 for _ = 1, 10 do
                     xi.test.world:tick()
                     player.packets:clear()

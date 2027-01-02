@@ -5,6 +5,7 @@
 require('scripts/globals/adventurers/crafting')
 require('scripts/globals/adventurers/gear')
 require('scripts/globals/adventurers/guide')
+require('scripts/globals/adventurers/question')
 require('scripts/globals/adventurers/talk')
 require('scripts/globals/adventurers/travel')
 require('scripts/globals/adventurers/words')
@@ -25,6 +26,7 @@ local crafting = xi.adventurers.crafting
 local gear     = xi.adventurers.gear
 local guide    = xi.adventurers.guide
 local helping  = xi.adventurers.helping
+local question = xi.adventurers.question
 local talk     = xi.adventurers.talk
 local travel   = xi.adventurers.travel
 local words    = xi.adventurers.words
@@ -62,31 +64,50 @@ local function firstSimple(list, least)
     end
 end
 
+local kindNames =
+{
+    [xi.skill.GREAT_SWORD ] = 'great sword', [xi.skill.GREAT_AXE] = 'great axe', [xi.skill.GREAT_KATANA] = 'great katana', [xi.skill.SWORD  ] = 'sword',
+    [xi.skill.AXE         ] = 'axe',         [xi.skill.DAGGER   ] = 'dagger',    [xi.skill.STAFF       ] = 'staff',        [xi.skill.KATANA ] = 'katana',
+    [xi.skill.SCYTHE      ] = 'scythe',      [xi.skill.POLEARM  ] = 'polearm',   [xi.skill.CLUB        ] = 'club',
+}
+
 -- The best weapon for this player at a level, an easier one if it is hard to get, and the next one to look forward to
-advice.weapon = function(mind, player, level, tell)
+-- about: another job or level, see question.about. skill: only this kind of weapon.
+advice.weapon = function(mind, player, level, tell, about, skill)
     local own  = player:getMainLvl()
-    local list = gear.bestWeapons(player, level, 12)
-    local best = list[1]
+    local who  = about and about.who or player
+    local job  = who:getMainJob()
+    local list = gear.bestWeapons(who, level, 12, nil, skill)
+    if skill and #list == 0 then
+        talk.speak(mind, string.format('That is no weapon for %s. But:', aJob(job)), tell)
+        skill = nil
+        list  = gear.bestWeapons(who, level, 12)
+    end
+
+    local best, dream = talk.realistic(player, list, level)
+    question.keep(mind, 'weapon', { job = job, level = level, skill = skill })
     if not best then
-        talk.speak(mind, string.format('I know no good weapon for %s of level %u that anyone can get.', aJob(player:getMainJob()), level), tell)
+        talk.speak(mind, string.format('I know no good weapon for %s of level %u that anyone can get.', aJob(job), level), tell)
         return
     end
 
     local name = gear.itemName(best.item)
     if player:hasItem(best.item) then
-        talk.speak(mind, string.format('You already have the best I know of for %s of level %u: the %s.', aJob(player:getMainJob()), level, name), tell)
+        talk.speak(mind, string.format('You already have the best I know of for %s of level %u: the %s.', aJob(job), level, name), tell)
     else
-        talk.adviseItem(mind, player, best.item, best.ways, string.format('The best weapon for %s of level %u is the %s.', aJob(player:getMainJob()), level, name), tell)
+        talk.adviseItem(mind, player, best.item, best.ways, string.format('The best %s for %s of level %u is the %s.', skill and kindNames[skill] or 'weapon', aJob(job), level, name), tell)
         local simple, way = firstSimple(list, best.score * 0.6)
         if simple and not isSimple[best.ways[1].kind] then
             talk.speak(mind, string.format('Easier to get is the %s. %s', gear.itemName(simple.item), gear.describeWay(player, way)), tell)
+        elseif dream then
+            talk.speak(mind, string.format('The %s is even better, but hard to get.', gear.itemName(dream.item)), tell)
         end
     end
 
     if level >= highest then
         talk.speak(mind, 'Then there are the ultimate weapons. Ask me about those if you have a lot of time.', tell)
-    elseif level == own then
-        local later = gear.bestWeapons(player, math.min(level + laterLevels, highest), 1)[1]
+    elseif level == own and job == player:getMainJob() then
+        local later = talk.realistic(player, gear.bestWeapons(player, math.min(level + laterLevels, highest), 12, nil, skill), level)
         if later and later.score > best.score * 1.1 then
             talk.speak(mind, string.format('After that, look forward to the %s at level %u.', gear.itemName(later.item), gear.levelOf(later.item)), tell)
         end
@@ -218,7 +239,7 @@ end
 
 -- Experience is lost on those who have to pass a test first
 local function atLimit(player)
-    return player:getMainLvl() >= player:getLevelCap() and player:getMainLvl() < xi.settings.main.MAX_LEVEL
+    return player:getMainLvl() == player:getLevelCap() and player:getMainLvl() < xi.settings.main.MAX_LEVEL
 end
 
 local function tellLimit(mind, player, tell)
@@ -229,14 +250,16 @@ local function tellLimit(mind, player, tell)
     end
 end
 
-advice.level = function(mind, player, tell)
-    local level = player:getMainLvl()
-    if atLimit(player) then
+advice.level = function(mind, player, tell, about)
+    local who   = about and about.who or player
+    local level = who:getMainLvl()
+    question.keep(mind, 'level', { job = who:getMainJob(), level = level })
+    if who == player and atLimit(player) then
         tellLimit(mind, player, tell)
         return
     end
 
-    local grounds, lowest, top = advice.grounds(player)
+    local grounds, lowest, top = advice.grounds(who)
     local first                = grounds[1]
     if not first then
         talk.speak(mind, string.format('I know no good place for level %u that you can get to from here. Go to a big town and ask me again.', level), tell)
@@ -260,7 +283,7 @@ advice.level = function(mind, player, tell)
         talk.speak(mind, 'With three or more of us we could take on stronger ones, for more experience each.', tell)
     end
 
-    if first.zone ~= player:getZoneID() then
+    if first.zone ~= player:getZoneID() and who == player then
         talk.speak(mind, 'Shall we go there together? Say "yes".', tell)
         talk.offer(mind, player, { kind = 'hunt', zone = first.zone })
     end
@@ -435,7 +458,7 @@ local ask =
     {
         'where to level', 'where should i level', 'where can i level', 'where do i level', 'where can we level', 'where should we level', 'place to level', 'places to level',
         'spot to level', 'level up', 'level faster', 'level fast', 'leveling', 'exp', 'experience', 'grind',
-        'grinding', 'where to hunt', 'where should i hunt', 'where can i hunt', 'what should i hunt', 'hunting ground', 'hunting grounds', 'merit points',
+        'grinding', 'where to hunt', 'where should i hunt', 'where can i hunt', 'what should i hunt', 'hunting ground', 'hunting grounds', 'merit points', 'good camp', 'best camp', 'where should i go', 'do people level', 'do ppl level',
         'job points', 'capacity points',
     },
 }
@@ -443,27 +466,16 @@ local ask =
 -- "Nice exp!" is no question
 local asks = { 'where', 'how', 'what', 'which', 'best', 'place', 'places', 'spot', 'spots', 'should', 'recommend', 'need', 'want to' }
 
--- The short forms players type
-local shortFor = { lvl = 'level', lv = 'level', lvls = 'level', lvling = 'leveling', levelling = 'leveling', lvlup = 'level up', levelup = 'level up', xp = 'exp', exps = 'exp', wep = 'weapon', weps = 'weapon', wepon = 'weapon' }
+local inFull = question.inFull
 
-local function inFull(text)
-    return (string.gsub(words.simplify(string.gsub(text, '(%a)(%d)', '%1 %2')), '%a+', shortFor))
-end
-
--- "level 50" in a question
-local function levelIn(text)
-    local level = tonumber(string.match(text, 'level (%d+)') or string.match(text, 'at (%d+)'))
-    return level and level >= 1 and level <= 119 and math.min(level, highest) or nil
-end
-
-local function answerWeapon(mind, player, text, tell)
+local function answerWeapon(mind, player, text, tell, said)
     local notes     = mind.notes
     local isRecent  = notes.weaponAt and mind.now - notes.weaponAt < followUp
     local isWeapon  = says(text, ask.weapon) and not says(text, ask.other)
     local isTop     = says(text, ask.ultimate)
-    local level     = levelIn(text)
+    local level     = question.levelIn(text)
     local isHighest = says(text, ask.max) or level == highest
-    local isNext    = isRecent and (isHighest or level)
+    local isNext    = isRecent and (isHighest or level) and not says(text, ask.gear) and not says(text, ask.level) and (talk.slotIn(text) or xi.slot.MAIN) == xi.slot.MAIN
     local isBest    = isHighest and says(text, ask.gear)
     if
         not isWeapon and
@@ -478,7 +490,8 @@ local function answerWeapon(mind, player, text, tell)
     if isTop or isHighest then
         advice.ultimate(mind, player, guide.findJob(text) or player:getMainJob(), tell)
     else
-        advice.weapon(mind, player, level or player:getMainLvl(), tell)
+        local about = question.about(mind, player, said)
+        advice.weapon(mind, player, about.level, tell, about, talk.weaponIn(text))
     end
 
     return true
@@ -524,16 +537,22 @@ advice.isPlain = function(said)
     return (isWeapon and says(text, plain.weapon)) or (says(text, ask.level) and says(text, plain.level))
 end
 
+-- "where do we level after the dunes"
+local function isWhereToLevel(text)
+    local last = string.match(text, 'where .-(%a+) level%f[%A]')
+    return last ~= nil and not says(last, { 'at', 'for', 'of', 'my', 'this', 'that', 'the' })
+end
+
 -- Returns whether it was one of these questions. adventurer is nil for one that is far away.
 advice.answer = function(adventurer, mind, player, said, tell)
     local text    = inFull(said)
     local isQuest = says(text, ask.quest)
-    if isQuest or crafting.find(text) then
+    if isQuest or crafting.find(text) or not talk.asksFor(said) then
         return false
-    elseif answerWeapon(mind, player, text, tell) then
+    elseif answerWeapon(mind, player, text, tell, said) then
         return true
-    elseif says(text, ask.level) and says(text, asks) and not says(text, ask.lose) then
-        advice.level(mind, player, tell)
+    elseif isWhereToLevel(text) or (says(text, ask.level) and says(text, asks) and not says(text, ask.lose)) then
+        advice.level(mind, player, tell, question.about(mind, player, said))
     else
         return false
     end

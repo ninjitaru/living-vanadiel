@@ -199,7 +199,7 @@ describe('Adventurers and the big stories', function()
     it('say what is missing', function()
         inNorthernSandoria(10)
         chat('how do i unlock paladin?')
-        expectAnswer('be level 30')
+        expectAnswer('At level 30')
     end)
 
     it('say what comes first', function()
