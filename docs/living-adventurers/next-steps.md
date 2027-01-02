@@ -819,12 +819,16 @@ the same weapon. If somebody rolls a full set, or everybody is lucky, that is fi
 
 ### How it was built
 
-`heirlooms.lua`, with the list of the best equipment in `top_gear.lua` (from `tools/build_top_gear.py`). Three things are different from the plan:
+`heirlooms.lua`, with the list of the best equipment in `top_gear.lua` (from `tools/build_top_gear.py`). Four things are different from the plan:
 
 - What each one owns is in `char_vars`: `Heirlooms` when they had their chance, `Heirloom<slot>` for each piece. So no signature is needed, and
   nothing is trimmed away like in `adventurer_memories`. With both settings at 0 nobody uses up their chance.
 - A piece stays **at home** until their level allows it, and then it is in the bag. So it can not be sold or traded by mistake, takes no space,
   and they look for gear of their level as before.
+- **An ultimate weapon grows with them** (decided on 3 January 2027). They carry the stage for their level: 75 or 80, 85, 90, 95 and the
+  last one at 99. In a party of a lower level it is the stage for that level. The stages are in `ultimate_stages.lua`, from
+  `tools/build_ultimate_stages.py`. Only weapons with early stages are given out, so a Warrior gets Bravura, Conqueror or Ukonvasara. Geomancers
+  and Rune Fencers have none of those, and wait for level 99. Armor and accessories wait for 99 too.
 - Suits that cover several slots are left out. They pushed off what was worn there.
 
 The roll happens the first time somebody comes into the world. Asked for an ultimate weapon, they tell what `advice.ultimate` knows until the

@@ -205,6 +205,7 @@ local function prepare(adventurer, mind)
     end
 
     roles.supportJob(adventurer, support)
+    xi.adventurers.heirlooms.settle(adventurer, mind)
     gear.wearBest(adventurer)
     supplies.check(adventurer)
     for _, list in ipairs({ cures, partyCures, nukes, holySpells }) do
@@ -1775,7 +1776,6 @@ local function noteLevel(adventurer, mind)
     local level = adventurer:getJobLevel(mind.favouriteJob)
     if level > (mind.bestLevel or level) then
         company.remember(adventurer, nil, 'level', tostring(level))
-        xi.adventurers.heirlooms.settle(adventurer, mind)
     end
 
     mind.bestLevel = level

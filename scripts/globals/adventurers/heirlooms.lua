@@ -1,6 +1,6 @@
 -----------------------------------
 -- The best equipment in the game, which a few adventurers own from the start. Luck decides who.
--- They keep it at home until their level allows it. They never give it away, but teach the way to your own.
+-- They keep it at home until their level allows it. An ultimate weapon grows with them: they carry the stage for their level. They never give it away, but teach the way to your own.
 -- What each one owns is in char_vars: 'Heirlooms' once they had their chance, and 'Heirloom<slot>' for each piece.
 -----------------------------------
 require('scripts/globals/adventurers/gear')
@@ -11,6 +11,7 @@ require('scripts/globals/adventurers/words')
 -----------------------------------
 local topGear   = require('scripts/globals/adventurers/top_gear')
 local ultimates = require('scripts/globals/adventurers/ultimates')
+local versions  = require('scripts/globals/adventurers/ultimate_stages')
 -----------------------------------
 xi = xi or {}
 xi.adventurers = xi.adventurers or {}
@@ -39,7 +40,28 @@ end
 -- Who owns what
 -----------------------------------
 
+-- { { level, item } } from the first to the last. Armor has only one.
+local function stagesOf(itemId)
+    return versions.stages[itemId] or { { gear.levelOf(itemId), itemId } }
+end
+
+-- What somebody of this level can carry of it, or nil when it has to stay at home
+heirlooms.stageFor = function(itemId, level)
+    local found
+    for _, stage in ipairs(stagesOf(itemId)) do
+        if stage[1] <= level then
+            found = stage[2]
+        end
+    end
+
+    return found
+end
+
 local function isUltimate(itemId)
+    if versions.stages[itemId] then
+        return true
+    end
+
     for _, entry in pairs(ultimates) do
         for _, weapon in ipairs(entry.best) do
             if weapon == itemId then
@@ -68,7 +90,10 @@ end
 -- What somebody with this job could own in a slot. owned is what they have by now, by slot.
 local function optionsFor(someone, slot, owned)
     local weapons = {}
-    for _, itemId in ipairs(ultimates[someone:getMainJob()].best) do
+    local job     = someone:getMainJob()
+
+    -- Rather one that they can use early. Two jobs have none of those.
+    for _, itemId in ipairs(versions.growing[job] or ultimates[job].best) do
         if gear.goesIn(someone, itemId, slot) then
             table.insert(weapons, itemId)
         end
@@ -165,15 +190,46 @@ end
 
 heirlooms.isOne = function(charId, itemId)
     for _, entry in ipairs(heirlooms.of(charId)) do
-        if entry.item == itemId then
-            return true
+        for _, stage in ipairs(stagesOf(entry.item)) do
+            if stage[2] == itemId then
+                return true
+            end
         end
     end
 
     return false
 end
 
--- Called when it comes into the world: its one chance, and what it is strong enough for by now
+-- Brings what suits its level, and takes the other stages of the same weapon away. Returns whether it is a new one.
+local function carry(adventurer, itemId, level)
+    local wanted = heirlooms.stageFor(itemId, level)
+    if not wanted or adventurer:hasItem(wanted) then
+        return false
+    end
+
+    local isStage = {}
+    for _, stage in ipairs(stagesOf(itemId)) do
+        isStage[stage[2]] = true
+    end
+
+    -- The new one takes the place of the old one, so that works with a full bag too
+    local hadOne = false
+    for _, item in ipairs(adventurer:getItems()) do
+        if isStage[item:getID()] then
+            gear.takeAway(adventurer, item)
+            hadOne = true
+        end
+    end
+
+    if not hadOne and adventurer:getFreeSlotsCount() <= roomLeft then
+        return false
+    end
+
+    return adventurer:addItem({ id = wanted, silent = true }) ~= nil
+end
+
+-- Called when it comes into the world and when its level changes: its one chance, and what it is strong enough for by now.
+-- In a party of a lower level that is an earlier stage of its weapon.
 heirlooms.settle = function(adventurer, mind)
     local job = mind.favouriteJob
     if not job or job == xi.job.NONE then
@@ -183,15 +239,9 @@ heirlooms.settle = function(adventurer, mind)
     known[adventurer:getID()] = nil
     giveChance(adventurer, job)
     local isNew = false
+    local level = math.min(adventurer:getMainLvl(), adventurer:getJobLevel(job))
     for _, entry in ipairs(heirlooms.of(adventurer:getID())) do
-        if
-            adventurer:getJobLevel(job) >= gear.levelOf(entry.item) and
-            not adventurer:hasItem(entry.item) and
-            adventurer:getFreeSlotsCount() > roomLeft
-        then
-            adventurer:addItem({ id = entry.item, silent = true })
-            isNew = true
-        end
+        isNew = carry(adventurer, entry.item, level) or isNew
     end
 
     if isNew then
@@ -222,8 +272,17 @@ local galkaOrigins =
     'My teacher gave me %s and said: grow into it',
 }
 
+-- Ultimate weapons have their stage in the name, like "Ragnarok 99 Ii"
+local function nameOf(itemId)
+    return (string.gsub(gear.itemName(itemId), isUltimate(itemId) and ' %d+ ?I*i*$' or '^$', ''))
+end
+
 local function theItem(itemId)
-    return string.format('the %s', gear.itemName(itemId))
+    return isUltimate(itemId) and nameOf(itemId) or string.format('the %s', nameOf(itemId))
+end
+
+local function firstLevel(itemId)
+    return stagesOf(itemId)[1][1]
 end
 
 -- How they came to the first thing they own. Always the same one.
@@ -234,7 +293,7 @@ heirlooms.story = function(charId, entry)
 end
 
 local function isReady(entry, level)
-    return level >= gear.levelOf(entry.item)
+    return level >= firstLevel(entry.item)
 end
 
 -- For the AI, so that it does not invent something else
@@ -250,8 +309,14 @@ end
 local function tellAbout(mind, charId, level, list, tell)
     local first = list[1]
     talk.speak(mind, string.format('%s.', heirlooms.story(charId, first)), tell)
-    talk.speak(mind, isReady(first, level) and 'Now I am strong enough for it. I still check every morning that it is there.' or
-        string.format('I can not use it before level %u, so it waits for me at home.', gear.levelOf(first.item)), tell)
+    if not isReady(first, level) then
+        talk.speak(mind, string.format('I can not use it before level %u, so it waits for me at home.', firstLevel(first.item)), tell)
+    elseif versions.stages[first.item] and level < highest then
+        talk.speak(mind, string.format('Now I am strong enough for it, and it grows with me. At level %u it will be at its best.', highest), tell)
+    else
+        talk.speak(mind, 'Now I am strong enough for it. I still check every morning that it is there.', tell)
+    end
+
     if #list > 1 then
         local names = {}
         for index = 2, math.min(#list, 4) do
@@ -276,7 +341,7 @@ heirlooms.mention = function(adventurer, mind, player)
         end
     end
 
-    AdventurerBody.remember(charId, player:getID(), 'heirloom', gear.itemName(list[1].item))
+    AdventurerBody.remember(charId, player:getID(), 'heirloom', nameOf(list[1].item))
     talk.speak(mind, 'Can you keep a secret?')
     tellAbout(mind, charId, adventurer:getJobLevel(mind.favouriteJob), list)
     return true
@@ -291,7 +356,7 @@ local askOwn  = { 'do you have', 'do you own', 'have you got', 'you got', 'what 
 local function findNamed(list, text)
     local names = {}
     for _, entry in ipairs(list) do
-        table.insert(names, { gear.itemName(entry.item), entry })
+        table.insert(names, { nameOf(entry.item), entry })
     end
 
     local found, sure = words.find(text, words.index(names))

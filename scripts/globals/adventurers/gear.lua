@@ -972,16 +972,21 @@ gear.isBorrowed = function(item)
     return item:getSignature() == borrowedName
 end
 
+-- Gone for good, also when it wears it
+gear.takeAway = function(adventurer, item)
+    local itemId = item:getID()
+    local slot   = wornSlot(adventurer, item)
+    if slot then
+        adventurer:unequipItem(slot)
+    end
+
+    adventurer:delItemAt(itemId, 1, item:getLocationID(), item:getSlotID())
+end
+
 gear.giveBack = function(adventurer)
     for _, item in ipairs(adventurer:getItems()) do
         if gear.isBorrowed(item) then
-            local itemId = item:getID()
-            local slot   = wornSlot(adventurer, item)
-            if slot then
-                adventurer:unequipItem(slot)
-            end
-
-            adventurer:delItemAt(itemId, 1, item:getLocationID(), item:getSlotID())
+            gear.takeAway(adventurer, item)
         end
     end
 end

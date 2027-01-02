@@ -9,6 +9,7 @@ describe('Adventurers with heirlooms', function()
     local gear      = xi.adventurers.gear
     local heirlooms = xi.adventurers.heirlooms
     local ultimates = require('scripts/globals/adventurers/ultimates')
+    local versions  = require('scripts/globals/adventurers/ultimate_stages')
 
     local function arrive(job, level, chance, name)
         name = name or 'Heira'
@@ -84,7 +85,7 @@ describe('Adventurers with heirlooms', function()
             for _, itemId in pairs(owned) do
                 assert(not seen[itemId], string.format('%s comes twice', gear.itemName(itemId)))
                 seen[itemId] = true
-                isIt         = isIt or utils.contains(itemId, ultimates[job].best)
+                isIt         = isIt or utils.contains(itemId, versions.growing[job] or ultimates[job].best)
             end
 
             assert(isIt, string.format('Expected an ultimate weapon for job %u', job))
@@ -179,22 +180,79 @@ describe('Adventurers with heirlooms', function()
         end
     end)
 
-    it('bring it along on the day they are strong enough', function()
-        local one    = arrive(xi.job.WAR, 98, 100)
-        local weapon = heirlooms.of(id)[1].item
-        assert(not one:hasItem(weapon), 'precondition: it is at home')
-        one:setLevel(99)
+    local function think()
         for _ = 1, 20 do
             xi.test.world:tick()
             player.packets:clear()
         end
+    end
 
-        assert(one:getEquipID(xi.slot.MAIN) == weapon, string.format('Expected it in the hand: %s, level %u, %s', tostring(one:hasItem(weapon)), one:getJobLevel(xi.job.WAR), tostring(AdventurerBody.mindOf(id).bestLevel)))
+    -- The stages of a weapon that it carries
+    local function carried(one, last)
+        local list = {}
+        for _, stage in ipairs(versions.stages[last]) do
+            if one:hasItem(stage[2]) then
+                table.insert(list, stage[2])
+            end
+        end
+
+        return list
+    end
+
+    it('have an ultimate weapon that grows with them', function()
+        local one  = arrive(xi.job.PLD, 74, 100)
+        local last = heirlooms.of(id)[1].item
+        assert(#carried(one, last) == 0, 'Expected it at home before level 75')
+        for level = 75, 99 do
+            one:setLevel(level)
+            think()
+            local wanted = heirlooms.stageFor(last, level)
+            local list   = carried(one, last)
+            assert(gear.levelOf(wanted) <= level and gear.levelOf(wanted) > level - 5, string.format('Expected a stage close to level %u', level))
+            assert(#list == 1 and list[1] == wanted, string.format('Expected only the stage for level %u, got %u', level, #list))
+            assert(one:getEquipID(xi.slot.MAIN) == wanted, string.format('Expected it in the hand at level %u, but it holds %s', level, gear.itemName(one:getEquipID(xi.slot.MAIN))))
+        end
+
+        assert(one:getEquipID(xi.slot.MAIN) == last, 'Expected the last stage at level 99')
+    end)
+
+    it('hold their weapon from the first level that it is there, in every job', function()
+        for job, list in pairs(versions.growing) do
+            for _, last in ipairs(list) do
+                local first = versions.stages[last][1]
+                assert(first[1] <= 80 and gear.levelOf(first[2]) == first[1], string.format('%s starts late', gear.itemName(last)))
+                for _, stage in ipairs(versions.stages[last]) do
+                    local someone = xi.adventurers.question.standIn(player, job, stage[1])
+                    assert(gear.goesIn(someone, stage[2], xi.slot.MAIN) or gear.goesIn(someone, stage[2], xi.slot.RANGED), string.format('%s is not for job %u', gear.itemName(stage[2]), job))
+                end
+            end
+        end
+    end)
+
+    it('take the stage for the level of the party', function()
+        local one  = arrive(xi.job.WHM, 99, 100) -- What a party of two needs, so it keeps its job
+        local last = heirlooms.of(id)[1].item
+        assert(one:hasItem(last), 'precondition: it has the last stage')
+        player:setLevel(81)
+        player.actions:inviteToParty(one)
+        for _ = 1, 5 do
+            think()
+        end
+
+        assert(one:getMainLvl() == 81, 'precondition: it fights at the level of the player')
+        local wanted = heirlooms.stageFor(last, 81)
+        assert(one:getEquipID(xi.slot.MAIN) == wanted and #carried(one, last) == 1, string.format('Expected the stage for level 81: holds %s, carries %u %s, job %u, free %u', gear.itemName(one:getEquipID(xi.slot.MAIN)), #carried(one, last), tostring(carried(one, last)[1]), one:getMainJob(), one:getFreeSlotsCount()))
+        player:setLevel(99)
+        for _ = 1, 5 do
+            think()
+        end
+
+        assert(one:getEquipID(xi.slot.MAIN) == last and #carried(one, last) == 1, 'Expected the last stage again')
     end)
 
     it('answer the same in a tell', function()
         arrive(xi.job.WAR, 50, 100)
-        local weapon = gear.itemName(heirlooms.of(id)[1].item)
+        local weapon = string.match(gear.itemName(heirlooms.of(id)[1].item), '^%a+')
         player.packets:clear()
         local said = {}
         stub('xi.adventurers.company.write', function(_, _, line)
@@ -208,7 +266,7 @@ describe('Adventurers with heirlooms', function()
 
     it('tell the story, and say no in a friendly way', function()
         arrive(xi.job.WAR, 50, 100)
-        local weapon = gear.itemName(heirlooms.of(id)[1].item)
+        local weapon = string.match(gear.itemName(heirlooms.of(id)[1].item), '^%a+')
         for _, text in ipairs({ 'what is your best weapon?', 'do you have an ultimate weapon?', string.format('where did you get %s?', weapon) }) do
             local answer = answerTo(text)
             assert(string.find(answer, weapon, 1, true) and string.find(answer, 'at home', 1, true), string.format('"%s" got "%s"', text, answer))
@@ -223,6 +281,12 @@ describe('Adventurers with heirlooms', function()
         assert(string.find(answer, 'No, sorry', 1, true) and #answer > 120, answer)
         answer = answerTo('what is the best weapon for me?')
         assert(string.find(answer, 'for a Warrior of level 30', 1, true), answer)
+    end)
+
+    it('say that it grows with them', function()
+        arrive(xi.job.PLD, 80, 100)
+        local answer = answerTo('what is your best weapon?')
+        assert(string.find(answer, 'it grows with me', 1, true), answer)
     end)
 
     it('tell it once by themselves, and the AI knows it', function()
