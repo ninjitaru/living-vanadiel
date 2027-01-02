@@ -28,6 +28,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] Chat about anything, 113 women and 37 men, and outfits chosen by looks (part 11)
 - [ ] Try AI chat with a real account. Only a pretend one was tested
 - [ ] Earn an ultimate weapon of item level 119 with a voucher from Escha (part 12, only planned)
+- [ ] Some adventurers start with ultimate weapons and equipment (part 13, only planned)
 
 ## Continue here on the PC
 
@@ -48,7 +49,8 @@ Then start the server as always. Your own `settings/main.lua` keeps its old valu
 
 **3. Play**, and go through the "Try it in the game" lists. Start with part 11. Nobody has checked any of this in the real game yet.
 
-**4. Build the ultimate weapon voucher** (part 12). Decided on 2 January 2027, planned, and nothing of it is built.
+**4. Build the ultimate weapon voucher** (part 12), **and the adventurers who already own ultimate gear** (part 13). Both were decided
+on 2 January 2027 and are only planned. Nothing of them is built.
 
 **Good to know**
 
@@ -697,13 +699,68 @@ materials take about four rounds as well. It is a first guess: put the points in
 - [ ] Correct "can not" about ultimate weapons in design.md, under Talking
 - [ ] Tests: the trade with everything, with one thing missing, with a full bag, and with the setting at 0. The voucher to the moogle
       for one weapon of each group. What an adventurer answers to "how do I get Excalibur?"
-- [ ] Measure the fights at 99 again with one such weapon in the party. The last stage makes skillchains 4.7 times as strong, so bosses
-      may become too easy. If so, raise the HP of the bosses or lower the bonus (`tools/build_chain_bonus.py`)
+
+**Bosses may become easy with such a weapon, and that is fine.** It is the reward for a long quest in a world for one player. Decided
+on 2 January 2027: do not raise their HP and do not lower the bonus because of it.
 
 ### To decide when you get there
 
 - Is 3,000 points right? Play one round first, and see how long it really takes.
 - Should a second weapon cost the same? The plan says yes.
+
+## Part 13: some adventurers start with ultimate gear (planned, not built)
+
+**The goal:** a few people in the world already own an ultimate weapon or the best equipment, even when their level is far too low to
+wear it. Most own none.
+
+### The rule
+
+Roll once for **each equipment slot of each adventurer**:
+
+| Who | Chance for each slot |
+|---|---|
+| The unique ones with a home, `people.special` in `people.lua` (34 people) | 20% |
+| Everybody else (116 people) | 2% |
+
+`gear.slots` in `gear.lua` has 15 slots. This is what comes out on average:
+
+| | Unique ones | Everybody else | Together |
+|---|---|---|---|
+| Ultimate weapons (main hand) | 7 | 2 | about 9 |
+| Pieces in all slots | 102, so 3 each | 35 | about 137 |
+| People with at least one piece | 33 of 34 | 30 of 116 | about 63 of 150 |
+
+So nearly every unique one owns something, but only one in five of them the weapon. It will be a little less, because not everybody
+can use a ranged weapon or something in the second hand. 20 of the 34 live in a city, and 14 in the wild. The plan gives
+all 34 the high chance.
+
+### How it should work
+
+- **Main hand:** the last stage of an ultimate weapon for their favourite job, from `best` in `ultimates.lua`. Ranged slot: the same for
+  those whose ultimate weapon is a bow or a gun, otherwise the best of item level 119.
+- **Other slots:** of item level 119, or level 99 where a slot has none (rings, earrings). Take one of the three best by `gear.score`
+  for the favourite job, by chance, so that they do not all look the same. Most of these have no source on this server, which is fine here.
+- **They put it on by themselves** when their level allows it. `gear.wearBest` does that already, and `gear.findJunk` does not sell
+  gear above their level. In a party at your level they can not wear it either, when you are lower.
+- **They know that they have it.** "My grandmother left me Excalibur. I can not even lift it yet!" A story for each, always the same one,
+  like the rest of their life in `persona.lua`.
+
+### Steps
+
+- [ ] Roll when an adventurer is created, and **once for those in a world that already exists**. Write down that it was done, for example in
+      `adventurer_memories` with player 0. Otherwise everybody gets new rolls at every start
+- [ ] Mark the items with a signature, like `borrowedName` in `gear.lua` does, so that they are known again after a restart
+- [ ] **Never give them away.** `gear.findGift` offers you what they do not wear if it is better than yours, and some of this can be traded.
+      Also keep it out of selling, trades for crafting and `gear.giveBack`
+- [ ] The two slots of a pair never get the same item. No second hand for a two-handed weapon. Roll the main hand first
+- [ ] They still look for gear of their level until then. `gear.wishes` and `gear.chooseErrand` must not think that the slot is done
+- [ ] Settings: `ADVENTURER_HEIRLOOM_CHANCE = 2` and `ADVENTURER_HEIRLOOM_CHANCE_UNIQUE = 20` in `settings/default/main.lua`, 0 for none
+- [ ] `persona.lua` and `chatter.lua`: the story, and an answer to "what is your best weapon?". `advice.ultimate` may say that it owns one
+- [ ] A row in [not-the-real-game.md](not-the-real-game.md), **in the same commit**: they did not earn these
+- [ ] Tests: the share over many rolls, only one roll for each person, nothing given away or sold, worn at level 99 and not at 50, and
+      that it is for their favourite job
+
+**With part 12:** these people have theirs from the start. Everybody else still waits until you have your first voucher.
 
 ## Testing without the game
 
