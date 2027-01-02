@@ -4,6 +4,7 @@
 -- See docs/living-adventurers/design.md
 -----------------------------------
 require('scripts/globals/adventurers/abilities')
+require('scripts/globals/adventurers/advice')
 require('scripts/globals/adventurers/ai')
 require('scripts/globals/adventurers/arena')
 require('scripts/globals/adventurers/bonds')

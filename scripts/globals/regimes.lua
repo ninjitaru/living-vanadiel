@@ -946,6 +946,17 @@ local function getPageByRegimeId(regimeType, zoneId, regimeId)
     return nil
 end
 
+-- The pages of the book in a zone, as listed above, and whether it is a Field Manual. Empty if there is none or it is switched off.
+xi.regime.pagesOf = function(zoneId)
+    local field = regimeInfo[xi.regime.type.FIELDS].zone[zoneId]
+    if field and xi.settings.main.ENABLE_FIELD_MANUALS == 1 then
+        return field.page, true
+    end
+
+    local ground = regimeInfo[xi.regime.type.GROUNDS].zone[zoneId]
+    return ground and xi.settings.main.ENABLE_GROUNDS_TOMES == 1 and ground.page or {}, false
+end
+
 local function getPageByNum(regimeType, zoneId, pageNum)
     local info = regimeInfo[regimeType]
     if not info then

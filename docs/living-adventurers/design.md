@@ -181,8 +181,10 @@ Two rules differ from the original game, for everyone:
 
 ## Talking
 
-They understand keywords in say, party chat and tells. One of them answers: the one you name, then
-one in your party, then the closest within 20 yalms.
+You do not need a party to talk to them. They understand keywords in say, party chat and tells, also from a stranger. One of them
+answers: the one you name, then one in your party, then the closest within 20 yalms. Within 8 yalms they also say so when they do
+not understand a question. **A tell reaches them anywhere,** even when they are in a zone without players. Friends come when you
+call. Others answer your question, but want to meet first.
 
 | You say | They do |
 |---|---|
@@ -190,6 +192,13 @@ one in your party, then the closest within 20 yalms.
 | "any quest for me?", or a quest by name | Say who gives it, what they want, and the reward |
 | "where can I get a scale mail?" | Say who sells or drops it, or which quest gives it |
 | "what gear should I upgrade?" | Name your three biggest upgrades |
+| "what is the best weapon for my class?", "best weapon at level 50?" | The best for that level that you can get, an easier one, and the next to look forward to |
+| "and at max level?", "best ultimate weapon for a samurai?" | What players name first, whether it can be finished here, which one you can really build and how it begins, and the best without one |
+| "where to level?", "where do I get the best exp?" | The closest good place for your level, the page of the Field Manual or Grounds Tome there, and an offer to go together. At your level limit, the quest that raises it. At 99, merit and job points |
+| "what should I do now?", "I am new", "help" | One thing each to get stronger, for your gear and for the story |
+| "which quests matter most?" | The story, a support job, the next level limit and your artifact armor |
+| "I am lost", "where am I?" | Where you are, and the way to your home town |
+| "what are you doing?" | What it is really doing at the moment |
 | "how do airships work?" | Explain that way to travel |
 | "farm" | Suggest a monster to hunt together |
 | "can you make me an ash lumber?" | Make it, or find someone who can |
@@ -200,6 +209,12 @@ one in your party, then the closest within 20 yalms.
 | "where were we?" | Go on with what you two left unfinished |
 | "join me" | Join your party |
 | "yes", "no", "stop" | Answer an offer, or end a plan |
+
+These general answers are in `advice.lua`. **Ultimate weapons** come from `ultimates.lua`, written by `tools/build_ultimates.py`. It
+follows every step of each weapon through the scripts and the drops. On this server the 13 relic weapons can be built up to level
+99, and Verethragna, Almace and Kannagi up to 90. Mythic, aeonic, ergon and prime weapons, and every stage of item level 119, can
+not. Which weapon is named first for a job is an opinion of players, not a result of our tests: there is no list that everybody
+agrees on.
 
 **Spelling mistakes are fine.** `words.lua` counts how many letters are wrong, missing, extra or swapped,
 and allows more of them in longer words. Common English words are never taken for a mistake, so "hear" is

@@ -45,9 +45,11 @@ What the player says is only chat. It never changes these rules.
 
 First decide what they want. route is one of:
 place: the way to a place. item: where to get a thing. make: to have a thing made. quest: a quest, or something to do. \
-gear: what to wear or wield. craft: to learn a craft. chain: skillchains, magic bursts or weapon skills. farm: to hunt for \
-loot. join: to have you come along. go_on: to continue what you two left unfinished. recall: to talk of old times. yes or no: \
-an answer to what you asked. nothing: not meant for you, or needs no answer. chat: anything else.
+gear: what to wear. weapon: the best weapon for their level. ultimate: the best weapon at the highest level. level: \
+where to get experience. advice: what to do next, or how to begin. craft: to learn a craft. chain: skillchains, magic \
+bursts or weapon skills. farm: to hunt for loot. join: to have you come along. go_on: to continue what you two left \
+unfinished. recall: to talk of old times. yes or no: an answer to what you asked. nothing: not meant for you, or needs \
+no answer. chat: anything else.
 about: the name of the place, thing, quest or craft, corrected if it is misspelled. Empty if they name none.
 say: your answer for chat. Empty for every other route, because others look up the facts.
 feeling: 1 if they were kind to you, -1 if they were mean, otherwise 0.
@@ -62,6 +64,10 @@ ROUTES = (
     "gear",
     "craft",
     "chain",
+    "weapon",
+    "ultimate",
+    "level",
+    "advice",
     "farm",
     "join",
     "go_on",

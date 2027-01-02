@@ -24,6 +24,7 @@ Start here when you continue on another computer. Read [design.md](design.md) fo
 - [x] More drops, missions and battlefields together, friendship, and AI chat with a fixed budget (part 8)
 - [x] All 22 jobs, support jobs, level 99, merits, sparks gear (part 9)
 - [x] Strong monsters in Escha - Ru'Aun, abjurations, Domain Points, the Sahagin Key (part 10)
+- [x] General questions: best weapon, where to level, what to do next (see Talking in design.md)
 - [ ] Try AI chat with a real account. Only a pretend one was tested
 
 All of this works without the game. Nobody has seen it in the real game yet. The
@@ -550,6 +551,8 @@ where 87 things can be fished, but do not fish themselves.
 - [ ] Ask one at level 99 how to get a piece from an abjuration, say yes, and go to Escha - Ru'Aun together
 - [ ] See whether the monsters there look right and leave you alone
 - [ ] Ask one how to get a Sahagin Key, and do it together. Check whether they get through the coin doors with you
+- [ ] Walk up to a stranger and ask "what should I do now?", "where to level?" and "best weapon for my class?". Ask somebody far
+      away the same by tell. See whether the answers help
 
 ## Testing without the game
 

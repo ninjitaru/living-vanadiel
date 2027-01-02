@@ -20,7 +20,7 @@ local story    = xi.adventurers.story
 local travel   = xi.adventurers.travel
 local words    = xi.adventurers.words
 
-local jobNames =
+guide.jobNames =
 {
     'Warrior', 'Monk', 'White Mage', 'Black Mage', 'Red Mage', 'Thief', 'Paladin', 'Dark Knight', 'Beastmaster', 'Bard', 'Ranger',
     'Samurai', 'Ninja', 'Dragoon', 'Summoner', 'Blue Mage', 'Corsair', 'Puppetmaster', 'Dancer', 'Scholar', 'Geomancer', 'Rune Fencer',
@@ -30,7 +30,7 @@ local jobNames =
 -- Which ones matter
 -----------------------------------
 
-local all -- { goal, title, number, job, set, limit }
+local all -- { goal, title, number, job, support, set, limit }
 
 local stories =
 {
@@ -58,15 +58,16 @@ local function describe(container)
     local job   = string.match(text, 'unlockJob%(xi%.job%.(%u+)')
     local set   = string.match(file, '^(%u%u%u)_AF(%d)')
     local glove = string.match(text, 'requiredJobId%s*=%s*xi%.job%.(%u+)')
-    entry.goal  = { log = container.areaId, quest = container.questId }
-    entry.job   = job and xi.job[job]
-    entry.set   = set and xi.job[set] or glove and xi.job[glove]
-    entry.part  = tonumber(string.match(file, '_AF(%d)')) or 4
-    entry.limit = tonumber(string.match(text, 'setLevelCap%((%d+)'))
-    entry.only  = entry.limit and string.match(file, '^(%u%u%u)_LB') or nil
-    entry.only  = entry.only and xi.job[entry.only]
-    entry.skill = string.find(text, 'addLearnedWeaponskill') ~= nil
-    return (entry.job or entry.set or entry.limit or entry.skill or famous[string.gsub(file, '%.lua$', '')]) and entry or nil
+    entry.goal    = { log = container.areaId, quest = container.questId }
+    entry.job     = job and xi.job[job]
+    entry.support = string.find(text, 'unlockJob%(0%)') ~= nil
+    entry.set     = set and xi.job[set] or glove and xi.job[glove]
+    entry.part    = tonumber(string.match(file, '_AF(%d)')) or 4
+    entry.limit   = tonumber(string.match(text, 'setLevelCap%((%d+)'))
+    entry.only    = entry.limit and string.match(file, '^(%u%u%u)_LB') or nil
+    entry.only    = entry.only and xi.job[entry.only]
+    entry.skill   = string.find(text, 'addLearnedWeaponskill') ~= nil
+    return (entry.job or entry.support or entry.set or entry.limit or entry.skill or famous[string.gsub(file, '%.lua$', '')]) and entry or nil
 end
 
 guide.all = function()
@@ -163,8 +164,8 @@ guide.next = function(player)
     return nextIn(player, nation) or nextIn(player, xi.mission.log_id.ZILART)
 end
 
-local function findJob(text)
-    for job, name in ipairs(jobNames) do
+guide.findJob = function(text)
+    for job, name in ipairs(guide.jobNames) do
         if words.says(text, { name }) then
             return job
         end
@@ -239,6 +240,27 @@ local function findLimit(player)
     return best
 end
 
+-- The quest that gives somebody a support job. There are two, and the one closer to where they are will do.
+guide.findSupport = function(player)
+    local best
+    local nearest = math.huge
+    local pos     = player:getPos()
+    for _, entry in ipairs(guide.all()) do
+        if entry.support and not story.isDone(player, entry.goal) then
+            local container = story.quest(entry.goal.log, entry.goal.quest)
+            local zone      = xi.zone[string.match(story.text(container), '%[xi%.zone%.([%u%d_]+)%]') or '']
+            local trip      = zone and travel.plan(player, player:getZoneID(), { pos.x, pos.y, pos.z }, zone)
+            local seconds   = trip and trip.seconds or 86400
+            if seconds < nearest then
+                best    = entry
+                nearest = seconds
+            end
+        end
+    end
+
+    return best
+end
+
 -- Only the title, and nothing that could be about a place
 local function findByTitle(text)
     local named, sure = guide.findTitle(text)
@@ -273,7 +295,7 @@ guide.find = function(player, text)
         return findMission(player, text, log)
     end
 
-    local job = findJob(text)
+    local job = guide.findJob(text)
     if job and words.says(text, askJob) then
         return firstOpen(player, function(entry)
             return entry.job == job
@@ -330,7 +352,7 @@ guide.describeNeeds = function(player, needs, goal)
     end
 
     if needs.job then
-        table.insert(wants, string.format('come as %s', jobNames[needs.job]))
+        table.insert(wants, string.format('come as %s', guide.jobNames[needs.job]))
     end
 
     if needs.fame then

@@ -2,6 +2,7 @@
 -- What adventurers know about crafting: what to make, what it takes, and who needs what.
 -----------------------------------
 require('scripts/globals/adventurers/gear')
+require('scripts/globals/adventurers/words')
 -----------------------------------
 local recipes = require('scripts/globals/adventurers/recipes')
 local gear    = xi.adventurers.gear
@@ -37,6 +38,15 @@ crafting.words =
     { 'alchemy', 'alchemist' },
     { 'cooking', 'cook', 'culinarian', 'chef' },
 }
+
+-- Which craft somebody mentions
+crafting.find = function(text)
+    for craft, names in ipairs(crafting.words) do
+        if xi.adventurers.words.says(text, names) then
+            return craft
+        end
+    end
+end
 
 -- The same rule as resolveRecipe in synthutils.cpp: up to 15 levels too hard can be tried
 local tooHard = 14

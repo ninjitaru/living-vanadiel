@@ -395,10 +395,10 @@ gear.questStatus = function(someone, log, questId)
     return someone:getCharVar(favour.progress) > 0 and xi.questStatus.QUEST_ACCEPTED or xi.questStatus.QUEST_AVAILABLE
 end
 
--- The ways that someone of this level can manage, easiest first: { kind, zone, ... }. A craft has no zone.
-gear.ways = function(someone, itemId)
+-- The ways that someone can manage, easiest first: { kind, zone, ... }. A craft has no zone. level is for looking ahead.
+gear.ways = function(someone, itemId, level)
     local source = sources[itemId]
-    local level  = someone:getMainLvl()
+    level        = level or someone:getMainLvl()
     local ways   = {}
     if not source then
         return ways
@@ -708,6 +708,54 @@ gear.upgradesFor = function(someone, slot)
         if #upgrade.ways > 0 then
             table.insert(reachable, upgrade)
         end
+    end
+
+    return reachable
+end
+
+gear.levelOf = function(itemId)
+    return infoOf(itemId).level
+end
+
+-- The best weapons for someone's job at any level, whatever they have now: { item, slot, score, ways }. For those who shoot it
+-- is what they shoot with, once there is something.
+gear.bestWeapons = function(someone, level, count, wanted)
+    local slot  = wanted or (jobs[someone:getMainJob()][1] == 'archer' and xi.slot.RANGED) or xi.slot.MAIN
+    local found = {}
+    for _, itemId in ipairs(candidatesFor(someone, slot)) do
+        if infoOf(itemId).level <= level and someone:canEquipItem(itemId, false) then
+            table.insert(found, { item = itemId, slot = slot, score = gear.score(someone, itemId, slot) })
+        end
+    end
+
+    table.sort(found, function(a, b)
+        if a.score == b.score then
+            return a.item < b.item
+        end
+
+        return a.score > b.score
+    end)
+
+    local reachable = {}
+    for _, entry in ipairs(found) do
+        entry.ways = {}
+        for _, way in ipairs(gear.ways(someone, entry.item, level)) do
+            if not way.scarce then
+                table.insert(entry.ways, way)
+            end
+        end
+
+        if #entry.ways > 0 then
+            table.insert(reachable, entry)
+        end
+
+        if #reachable >= count then
+            break
+        end
+    end
+
+    if #reachable == 0 and slot == xi.slot.RANGED then
+        return gear.bestWeapons(someone, level, count, xi.slot.MAIN)
     end
 
     return reachable

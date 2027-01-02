@@ -135,19 +135,23 @@ end
 -- How a player would have to ask for it, so that the written lines understand. %s is the name of a place or a thing.
 local questions =
 {
-    place  = 'way to %s',
-    item   = 'where to get %s',
-    make   = 'make %s',
-    quest  = 'quest %s',
-    gear   = 'gear',
-    craft  = 'craft %s',
-    chain  = 'skillchain',
-    farm   = 'farm',
-    join   = 'join me',
-    go_on  = 'continue',
-    recall = 'remember',
-    yes    = 'yes',
-    no     = 'no',
+    weapon   = 'best weapon',
+    ultimate = 'best weapon at max level',
+    level    = 'where to level',
+    advice   = 'what should i do',
+    place    = 'way to %s',
+    item     = 'where to get %s',
+    make     = 'make %s',
+    quest    = 'quest %s',
+    gear     = 'gear',
+    craft    = 'craft %s',
+    chain    = 'skillchain',
+    farm     = 'farm',
+    join     = 'join me',
+    go_on    = 'continue',
+    recall   = 'remember',
+    yes      = 'yes',
+    no       = 'no',
 }
 
 -- Puts it to the written lines again, this time in words they know
